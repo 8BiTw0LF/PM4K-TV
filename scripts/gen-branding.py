@@ -6,7 +6,7 @@ into branding/overlay/, laid out like the Kodi source tree so prepare.py can
 copy it over. Rendered with headless Chromium (Playwright) so SVG filters and
 the Plus Jakarta Sans wordmark come out exactly as designed.
 
-    pip install playwright && python3 -m playwright install chromium
+    pip install playwright imagequant pillow && python3 -m playwright install chromium
     python3 scripts/gen-branding.py
 
 Commit the PNGs afterwards; CI does not run this.
@@ -80,7 +80,15 @@ def render(page, svg, w, h, rel, transparent=True):
         page.screenshot(path=path, type='jpeg', quality=92)
     else:
         page.screenshot(path=path, omit_background=transparent)
-    print('wrote', rel)
+        if not transparent and w * h > 200000:
+            # Big opaque gradients (the launch screen is copied into the APK
+            # three times): libimagequant's 256 dithered colours look the same
+            # and are ~10x smaller than the full-colour PNG.
+            import imagequant
+            from PIL import Image
+            img = imagequant.quantize_pil_image(Image.open(path).convert('RGBA'), dithering_level=1.0, max_colors=256)
+            img.save(path, optimize=True)
+    print('wrote', rel, os.path.getsize(path))
 
 
 def main():
