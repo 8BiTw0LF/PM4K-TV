@@ -66,10 +66,11 @@ build_kodi() {
   make apk
   mkdir -p "$ROOT/out"
   local apk
-  apk="$(find "$BUILD" -maxdepth 1 -name 'pm4ktvapp-*.apk' | head -n1)"
+  apk="$(find "$KODI" "$BUILD" -maxdepth 1 -name 'pm4ktvapp-*.apk' 2>/dev/null | head -n1)"
   [ -n "$apk" ] || { echo "no APK produced" >&2; exit 1; }
   local abi
-  abi="$(basename "$apk" | sed -E 's/^pm4ktvapp-(.*)-release\.apk$/\1/')"
+  case "$ARCH" in arm64) abi=arm64-v8a ;; arm) abi=armeabi-v7a ;; esac
+  echo "APK: $apk"
   # Fixed file names, so releases/latest/download/<name> (and the Downloader
   # codes pointing at it) always give the newest version.
   cp -v "$apk" "$ROOT/out/pm4k-tv-${abi}.apk"
