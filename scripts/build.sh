@@ -70,7 +70,9 @@ build_kodi() {
   [ -n "$apk" ] || { echo "no APK produced" >&2; exit 1; }
   local abi
   abi="$(basename "$apk" | sed -E 's/^pm4ktvapp-(.*)-release\.apk$/\1/')"
-  cp -v "$apk" "$ROOT/out/pm4k-tv-${PM4KTV_VERSION:-dev}-${abi}.apk"
+  # Fixed file names, so releases/latest/download/<name> (and the Downloader
+  # codes pointing at it) always give the newest version.
+  cp -v "$apk" "$ROOT/out/pm4k-tv-${abi}.apk"
 }
 
 case "$STAGE" in

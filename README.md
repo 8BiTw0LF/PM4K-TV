@@ -4,6 +4,17 @@ A lightweight Plex client for **Android, Android TV and Google TV**, built from 
 stripped-down Kodi core with [PM4K / PlexMod for Kodi](https://github.com/pannal/plex-for-kodi)
 as the only user interface.
 
+## ⬇️ Download
+
+| | Downloader code | Direct link |
+|---|---|---|
+| **Most devices** (64-bit) | **`CODE_ARM64`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
+| **Older boxes / TVs** (32-bit) | **`CODE_ARM32`** | [pm4k-tv-armeabi-v7a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk) |
+
+Open the **Downloader** app on your TV, type the code, install. Details: [Install](#install).
+
+## What you get
+
 The app opens straight into PM4K and plays through Kodi's player, which gives you:
 
 * **Dolby Vision profile 7** (UHD Blu-ray rips) converted on the fly to profile 8.1,
@@ -18,6 +29,35 @@ The app opens straight into PM4K and plays through Kodi's player, which gives yo
 
 > PM4K-TV is not made by or affiliated with Plex Inc. or Team Kodi. "Plex" and "Kodi"
 > are trademarks of their owners.
+
+## Install
+
+### Android TV / Google TV / Fire TV: Downloader app
+
+1. Install **Downloader** by AFTVnews from Google Play / Amazon Appstore.
+2. Allow Downloader to install unknown apps (Settings → Apps / Security → *Install unknown apps*).
+3. Open Downloader and enter the code for your device:
+
+| Device | Downloader code |
+|---|---|
+| **Most devices** (Shield, Chromecast with Google TV, Google TV Streamer, Onn 4K Pro, newer TVs) | **`CODE_ARM64`** |
+| **Older boxes and TVs**, or if the first one won't install | **`CODE_ARM32`** |
+
+The codes always point to the newest release.
+
+### Direct links
+
+| Device | APK |
+|---|---|
+| 64-bit (arm64-v8a) | https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk |
+| 32-bit (armeabi-v7a), runs everywhere | https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk |
+
+Many older TVs run a 32-bit Android even on a 64-bit chip. If the 64-bit APK says
+"App not installed", use the 32-bit one. PM4K TV installs next to Kodi and does not
+touch an existing Kodi installation.
+
+On first launch the app starts PM4K directly. PM4K's setting
+*"Start Plex On Kodi Startup"* controls this afterwards.
 
 ## Lightweight by design
 
@@ -36,21 +76,6 @@ is compiled out or removed so the app also runs well on old boxes and TVs:
   cache, no UI sounds, Zeroconf and event server off, no add-on update checks.
 * **minSdk 21** (Android 5.0), built for **arm64-v8a** and **armeabi-v7a** (many
   older TVs run a 32-bit system even on 64-bit chips).
-
-## Install
-
-Download the APK for your device from [Releases](../../releases):
-
-* `arm64-v8a`: most current devices (Shield, Chromecast with Google TV, Google TV
-  Streamer, Onn 4K Pro, newer TVs).
-* `armeabi-v7a`: older boxes and TVs, and anything with a 32-bit Android system.
-  If unsure, this one runs everywhere.
-
-Sideload it (e.g. with *Downloader* or `adb install`). PM4K-TV installs next to
-Kodi and does not touch an existing Kodi installation.
-
-On first launch the app starts PM4K directly. PM4K's setting
-*"Start Plex On Kodi Startup"* controls this afterwards.
 
 ## Updates
 
