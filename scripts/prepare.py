@@ -1,0 +1,252 @@
+#!/usr/bin/env python3
+"""
+Turns a clean Kodi checkout into the PM4K-TV source tree.
+
+    scripts/prepare.py --kodi SRC/kodi --pm4k SRC/pm4k --modules SRC/repo-scripts
+
+Every step checks that the thing it changes actually exists, so a Kodi bump that
+moves something fails here loudly instead of silently building a fat APK.
+"""
+import argparse
+import glob
+import os
+import re
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG = os.path.join(ROOT, 'config')
+
+BRANDING = {
+    'APP_NAME': 'PM4KTV',
+    'COMPANY_NAME': 'PM4K-TV',
+    'DEV_NAME': 'PM4K-TV',
+    'ABOUT_WEBSITE': 'https://github.com/8BiTw0LF/pm4k-tv',
+    'FORUM_WEBSITE': 'https://github.com/8BiTw0LF/pm4k-tv/issues',
+    'DOCS_WEBSITE': 'https://github.com/8BiTw0LF/pm4k-tv',
+    'WEBSITE': 'https://github.com/8BiTw0LF/pm4k-tv',
+    'APP_PACKAGE': 'org.pm4ktv.client',
+}
+APP_LABEL = 'PM4K TV'
+
+PYTHON_MODULES = [
+    'script.module.requests',
+    'script.module.urllib3',
+    'script.module.idna',
+    'script.module.chardet',
+    'script.module.certifi',
+    'script.module.six',
+    'script.module.kodi-six',
+]
+
+
+def die(msg):
+    sys.exit('prepare.py: ERROR: ' + msg)
+
+
+def step(msg):
+    print('==> ' + msg, flush=True)
+
+
+def read(path):
+    with open(path, encoding='utf-8') as f:
+        return f.read()
+
+
+def write(path, text):
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+
+def list_file(name):
+    out = []
+    for line in read(os.path.join(CONFIG, name)).splitlines():
+        line = line.split('#', 1)[0].strip()
+        if line:
+            out.append(line)
+    return out
+
+
+# --------------------------------------------------------------------------- steps
+
+def brand(kodi):
+    step('branding: version.txt')
+    path = os.path.join(kodi, 'version.txt')
+    text = read(path)
+    for key, value in BRANDING.items():
+        text, n = re.subn(r'^{} .*$'.format(key), '{} {}'.format(key, value), text, flags=re.M)
+        if n != 1:
+            die('version.txt: key {} not found'.format(key))
+    write(path, text)
+
+    step('branding: Android app label')
+    path = os.path.join(kodi, 'tools/android/packaging/xbmc/strings.xml.in')
+    text = read(path)
+    new = text.replace('<string name="app_name">@APP_NAME@</string>',
+                       '<string name="app_name">{}</string>'.format(APP_LABEL))
+    if new == text:
+        die('strings.xml.in: app_name line not found')
+    write(path, new)
+
+    step('branding: icons, banner, splash')
+    overlay = os.path.join(ROOT, 'branding', 'overlay')
+    for src in glob.glob(os.path.join(overlay, '**', '*'), recursive=True):
+        if os.path.isdir(src):
+            continue
+        rel = os.path.relpath(src, overlay)
+        dst = os.path.join(kodi, rel)
+        if not os.path.exists(dst):
+            die('branding target does not exist in Kodi tree: ' + rel)
+        shutil.copyfile(src, dst)
+
+
+def slim_depends(kodi):
+    step('depends: excluding unused libraries')
+    path = os.path.join(kodi, 'tools/depends/target/Makefile')
+    text = read(path)
+    excludes = list_file('depends-exclude.txt')
+    for dep in excludes:
+        if not os.path.isdir(os.path.join(kodi, 'tools/depends/target', dep)):
+            die('depends target not found: ' + dep)
+    anchor = '  DEPENDS += dummy-libxbmc libdovi libuuid\n'
+    if anchor not in text:
+        die('tools/depends/target/Makefile: android block anchor not found')
+    text = text.replace(anchor, anchor + '  # PM4K-TV\n  EXCLUDED_DEPENDS += ' + ' '.join(excludes) + '\n')
+    write(path, text)
+
+
+def remove_addons(kodi):
+    step('addons: removing unused system add-ons')
+    remove = list_file('addons-remove.txt')
+    addons_txt = os.path.join(kodi, 'cmake/installdata/common/addons.txt')
+    manifest = os.path.join(kodi, 'system/addon-manifest.xml')
+    lines = read(addons_txt).splitlines(True)
+    mtext = read(manifest)
+    for addon in remove:
+        before = len(lines)
+        lines = [l for l in lines if not l.startswith('addons/{}/'.format(addon))]
+        if len(lines) == before:
+            die('addons.txt: {} not listed'.format(addon))
+        mtext, n = re.subn(r'^\s*<addon( optional="true")?>{}</addon>\n'.format(re.escape(addon)), '', mtext, flags=re.M)
+        if n != 1:
+            die('addon-manifest.xml: {} not listed'.format(addon))
+        shutil.rmtree(os.path.join(kodi, 'addons', addon))
+    write(addons_txt, ''.join(lines))
+    write(manifest, mtext)
+
+
+def bundle_addons(kodi, pm4k, modules):
+    step('addons: bundling PM4K, its Python modules and service.pm4ktv')
+    bundled = []
+
+    dst = os.path.join(kodi, 'addons', 'script.plexmod')
+    shutil.copytree(pm4k, dst, ignore=shutil.ignore_patterns('.git', '.github', '*.pyc', '__pycache__'))
+    bundled.append('script.plexmod')
+
+    for mod in PYTHON_MODULES:
+        src = os.path.join(modules, mod)
+        if not os.path.isfile(os.path.join(src, 'addon.xml')):
+            die('python module missing: ' + mod)
+        shutil.copytree(src, os.path.join(kodi, 'addons', mod), ignore=shutil.ignore_patterns('*.pyc', '__pycache__'))
+        bundled.append(mod)
+
+    shutil.copytree(os.path.join(ROOT, 'addons', 'service.pm4ktv'), os.path.join(kodi, 'addons', 'service.pm4ktv'))
+    bundled.append('service.pm4ktv')
+
+    # Check PM4K's declared imports are all satisfied by something we ship.
+    root = ET.parse(os.path.join(dst, 'addon.xml')).getroot()
+    have = set(bundled) | set(os.listdir(os.path.join(kodi, 'addons')))
+    for imp in root.iter('import'):
+        if imp.get('addon') not in have:
+            die('PM4K needs {} which is not bundled'.format(imp.get('addon')))
+
+    addons_txt = os.path.join(kodi, 'cmake/installdata/common/addons.txt')
+    text = read(addons_txt)
+    text += ''.join('addons/{}/*\n'.format(a) for a in bundled)
+    write(addons_txt, text)
+
+    # Listed as optional system add-ons: enabled out of the box (Kodi disables
+    # unknown add-ons it finds on disk), but the user may still disable them.
+    manifest = os.path.join(kodi, 'system/addon-manifest.xml')
+    mtext = read(manifest)
+    entries = ''.join('  <addon optional="true">{}</addon>\n'.format(a) for a in bundled)
+    if '</addons>' not in mtext:
+        die('addon-manifest.xml: closing tag not found')
+    mtext = mtext.replace('</addons>', entries + '</addons>')
+    write(manifest, mtext)
+
+
+def merge_settings(kodi):
+    step('settings: merging PM4K-TV defaults into android.xml')
+    settings = ET.parse(os.path.join(kodi, 'system/settings/settings.xml')).getroot()
+    location = {}
+    for section in settings.findall('section'):
+        for category in section.findall('category'):
+            for group in category.findall('group'):
+                for setting in group.findall('setting'):
+                    location[setting.get('id')] = (section.get('id'), category.get('id'), group.get('id'))
+
+    android_path = os.path.join(kodi, 'system/settings/android.xml')
+    tree = ET.parse(android_path)
+    root = tree.getroot()
+
+    def child(parent, tag, id_):
+        for el in parent.findall(tag):
+            if el.get('id') == id_:
+                return el
+        return ET.SubElement(parent, tag, {'id': id_})
+
+    defaults = ET.parse(os.path.join(CONFIG, 'settings-defaults.xml')).getroot()
+    for entry in defaults.findall('setting'):
+        sid, value = entry.get('id'), (entry.text or '')
+        if sid not in location:
+            die('setting not found in settings.xml: ' + sid)
+        sec, cat, grp = location[sid]
+        setting = child(child(child(child(root, 'section', sec), 'category', cat), 'group', grp), 'setting', sid)
+        default = setting.find('default')
+        if default is None:
+            default = ET.SubElement(setting, 'default')
+        default.text = value
+        print('    {} = {!r}'.format(sid, value))
+
+    ET.indent(tree, space='  ')
+    tree.write(android_path, encoding='utf-8', xml_declaration=True)
+
+
+def cmake_options():
+    return ' '.join(list_file('cmake-options.txt'))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--kodi', required=True)
+    ap.add_argument('--pm4k', required=True)
+    ap.add_argument('--modules', required=True)
+    ap.add_argument('--print-cmake-options', action='store_true')
+    args = ap.parse_args()
+
+    kodi = os.path.abspath(args.kodi)
+    if os.path.exists(os.path.join(kodi, '.pm4ktv-prepared')):
+        die('Kodi tree already prepared; start from a clean checkout')
+
+    brand(kodi)
+    slim_depends(kodi)
+    remove_addons(kodi)
+    bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
+    merge_settings(kodi)
+
+    for patch in sorted(glob.glob(os.path.join(ROOT, 'patches', '*.patch'))):
+        step('patch: ' + os.path.basename(patch))
+        subprocess.run(['git', '-C', kodi, 'apply', '--whitespace=nowarn', patch], check=True)
+
+    write(os.path.join(kodi, '.pm4ktv-prepared'), 'ok\n')
+    step('done')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 2 and sys.argv[1] == '--cmake-options':
+        print(cmake_options())
+    else:
+        main()

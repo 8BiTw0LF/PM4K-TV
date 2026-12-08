@@ -1,0 +1,82 @@
+# PM4K-TV
+
+A lightweight Plex client for **Android, Android TV and Google TV**, built from a
+stripped-down Kodi core with [PM4K / PlexMod for Kodi](https://github.com/pannal/plex-for-kodi)
+as the only user interface.
+
+The app opens straight into PM4K and plays through Kodi's player, which gives you:
+
+* **Dolby Vision profile 7** (UHD Blu-ray rips) converted on the fly to profile 8.1,
+  so devices without P7 support play it as Dolby Vision instead of falling back to HDR10.
+  The official Plex app does not do this.
+* Dolby Vision profile 5 and 8.1 through the device's own decoder.
+* TrueHD/Atmos and DTS-HD MA/DTS:X passthrough to an AV receiver.
+* Refresh-rate matching (23.976/24p), on by default.
+* Direct play of almost everything, with ASS/SSA subtitles rendered locally (libass)
+  instead of being burned in by server transcoding.
+* AV1 with a software fallback (dav1d) on devices without an AV1 decoder.
+
+> PM4K-TV is not made by or affiliated with Plex Inc. or Team Kodi. "Plex" and "Kodi"
+> are trademarks of their owners.
+
+## Lightweight by design
+
+PM4K only needs Kodi's player, audio engine, Python and HTTP stack. Everything else
+is compiled out or removed so the app also runs well on old boxes and TVs:
+
+* **Compiled out:** UPnP/DLNA, AirPlay/AirTunes, web server and remote-control event
+  server, Zeroconf/mDNS, SMB and NFS, Blu-ray/DVD/optical disc support, colour
+  management (LCMS2), XSLT. See [`config/cmake-options.txt`](config/cmake-options.txt).
+* **Libraries not built:** libbluray, udfread, libmicrohttpd, libgcrypt, libxslt,
+  libplist, libshairplay, MariaDB, Samba. See [`config/depends-exclude.txt`](config/depends-exclude.txt).
+* **Removed add-ons:** the Kodi add-on repository (no background repository refresh),
+  the version-check service and the web interface. See [`config/addons-remove.txt`](config/addons-remove.txt).
+* **Defaults** ([`config/settings-defaults.xml`](config/settings-defaults.xml)): Dolby
+  Vision compatibility mode on, refresh-rate switching on start/stop, 64 MB stream
+  cache, no UI sounds, Zeroconf and event server off, no add-on update checks.
+* **minSdk 21** (Android 5.0), built for **arm64-v8a** and **armeabi-v7a** (many
+  older TVs run a 32-bit system even on 64-bit chips).
+
+## Install
+
+Download the APK for your device from [Releases](../../releases):
+
+* `arm64-v8a`: most current devices (Shield, Chromecast with Google TV, Google TV
+  Streamer, Onn 4K Pro, newer TVs).
+* `armeabi-v7a`: older boxes and TVs, and anything with a 32-bit Android system.
+  If unsure, this one runs everywhere.
+
+Sideload it (e.g. with *Downloader* or `adb install`). PM4K-TV installs next to
+Kodi and does not touch an existing Kodi installation.
+
+On first launch the app starts PM4K directly. PM4K's setting
+*"Start Plex On Kodi Startup"* controls this afterwards.
+
+## Dolby Vision: what works
+
+| Source | Result on Android |
+|---|---|
+| Profile 5, 8.1, 8.4 | Dolby Vision, if the device and TV support it |
+| Profile 7 MEL | Converted to 8.1 → full Dolby Vision |
+| Profile 7 FEL | Converted to 8.1 → Dolby Vision, but the FEL enhancement layer is dropped |
+
+Full FEL needs CoreELEC on an Amlogic S922X-J box; no Android device can decode it.
+
+## How it is built
+
+Nothing from Kodi or PM4K is copied into this repository. CI fetches pinned upstream
+sources ([`config/versions.env`](config/versions.env)) and transforms them:
+
+```
+scripts/fetch-sources.sh   # Kodi tag, PM4K stable zip, Python modules
+scripts/prepare.py         # branding, slimming, bundling PM4K, default settings, patches/
+scripts/build.sh <arch>    # Kodi depends + core + APK
+```
+
+`.github/workflows/build.yml` builds both architectures and publishes a release for
+every `v*` tag. `.github/workflows/upstream.yml` checks for new PM4K and Kodi releases
+every week and opens a bump PR. See [docs/MAINTAINING.md](docs/MAINTAINING.md).
+
+## License
+
+GPL-2.0-or-later, like Kodi and PM4K.

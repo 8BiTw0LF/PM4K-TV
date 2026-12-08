@@ -1,0 +1,74 @@
+name: upstream
+
+# Weekly check for a new PM4K stable release and a new Kodi 21.x tag.
+# If something changed it pushes branch "upstream-bump", starts a build of it
+# and opens a pull request for review.
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check upstream
+        id: check
+        run: |
+          source config/versions.env
+          changes=()
+
+          # PM4K stable channel
+          tmp=$(mktemp -d)
+          git -C "$tmp" init -q
+          git -C "$tmp" remote add origin "$PM4K_CHANNEL_REPO"
+          git -C "$tmp" sparse-checkout set --no-cone "$PM4K_KODI_FOLDER/zips/script.plexmod/addon.xml"
+          git -C "$tmp" fetch -q --depth 1 --filter=blob:none origin HEAD
+          git -C "$tmp" checkout -q FETCH_HEAD
+          ref=$(git -C "$tmp" rev-parse HEAD)
+          ver=$(grep -oP '<addon[^>]*?version="\K[^"]+' "$tmp/$PM4K_KODI_FOLDER/zips/script.plexmod/addon.xml" | head -1)
+          if [ -n "$ver" ] && [ "$ver" != "$PM4K_VERSION" ]; then
+            sed -i "s/^PM4K_VERSION=.*/PM4K_VERSION=$ver/; s/^PM4K_CHANNEL_REF=.*/PM4K_CHANNEL_REF=$ref/" config/versions.env
+            changes+=("PM4K $PM4K_VERSION -> $ver")
+          fi
+
+          # Kodi: newest stable 21.x-Omega tag
+          tag=$(git ls-remote --tags "$KODI_REPO" | grep -oE 'refs/tags/21\.[0-9]+(\.[0-9]+)?-Omega$' \
+                | sed 's#refs/tags/##' | sort -V | tail -1)
+          if [ -n "$tag" ] && [ "$tag" != "$KODI_REF" ]; then
+            sed -i "s/^KODI_REF=.*/KODI_REF=$tag/" config/versions.env
+            changes+=("Kodi $KODI_REF -> $tag")
+          fi
+
+          if [ ${#changes[@]} -eq 0 ]; then
+            echo "Nothing to update."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "${changes[@]}"
+            { echo "changed=true"; echo "summary=$(IFS='; '; echo "${changes[*]}")"; } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push branch, build, open PR
+        if: steps.check.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+        run: |
+          git config user.name "pm4k-tv bot"
+          git config user.email "pm4k-tv-bot@users.noreply.github.com"
+          git checkout -B upstream-bump
+          git commit -am "Bump upstream: $SUMMARY"
+          git push -f origin upstream-bump
+          gh workflow run build.yml --ref upstream-bump
+          gh pr view upstream-bump --json number >/dev/null 2>&1 || \
+            gh pr create --head upstream-bump --base main --title "Bump upstream: $SUMMARY" \
+              --body "Automatic upstream check. A build of this branch has been started; merge when it is green and tested." || \
+            echo "::warning::Could not open PR (allow Actions to create PRs in repo settings)."

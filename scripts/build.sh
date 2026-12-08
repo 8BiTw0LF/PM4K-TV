@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Builds a PM4K-TV APK for one architecture.
+#
+#   scripts/build.sh <arm64|arm> [stage]
+#
+# stage: all (default) | depends | kodi
+# Expects sources fetched (fetch-sources.sh) and prepared (prepare.py) in $SRC,
+# and ANDROID_SDK_ROOT pointing at an SDK that has the NDK from versions.env.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck disable=SC1091
+source "$ROOT/config/versions.env"
+
+ARCH="${1:?usage: build.sh <arm64|arm> [all|depends|kodi]}"
+STAGE="${2:-all}"
+SRC="${SRC:-$ROOT/src}"
+WORK="${WORK:-$ROOT/work}"
+JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN)}"
+
+case "$ARCH" in
+  arm64) HOST=aarch64-linux-android ;;
+  arm)   HOST=arm-linux-androideabi ;;
+  *) echo "unknown arch $ARCH" >&2; exit 1 ;;
+esac
+
+SDK="${ANDROID_SDK_ROOT:?ANDROID_SDK_ROOT not set}"
+NDK="$SDK/ndk/$ANDROID_NDK_VERSION"
+[ -d "$NDK" ] || { echo "NDK $ANDROID_NDK_VERSION not installed at $NDK" >&2; exit 1; }
+
+KODI="$SRC/kodi"
+[ -f "$KODI/.pm4ktv-prepared" ] || { echo "run scripts/prepare.py first" >&2; exit 1; }
+
+TARBALLS="$WORK/tarballs"
+PREFIX="$WORK/depends"
+BUILD="$WORK/build-$ARCH"
+mkdir -p "$TARBALLS" "$PREFIX"
+
+build_depends() {
+  echo "==> depends ($HOST)"
+  cd "$KODI/tools/depends"
+  ./bootstrap
+  ./configure \
+    --with-tarballs="$TARBALLS" \
+    --host="$HOST" \
+    --with-sdk-path="$SDK" \
+    --with-ndk-path="$NDK" \
+    --prefix="$PREFIX"
+  make -j"$JOBS"
+}
+
+build_kodi() {
+  echo "==> kodi ($HOST)"
+  local opts
+  opts="$(python3 "$ROOT/scripts/prepare.py" --cmake-options)"
+  # Re-run configure if depends came from cache (it writes Makefile.include).
+  if [ ! -f "$KODI/tools/depends/Makefile.include" ]; then
+    cd "$KODI/tools/depends"
+    ./bootstrap
+    ./configure --with-tarballs="$TARBALLS" --host="$HOST" --with-sdk-path="$SDK" \
+      --with-ndk-path="$NDK" --prefix="$PREFIX"
+  fi
+  make -C "$KODI/tools/depends/target/cmakebuildsys" BUILD_DIR="$BUILD" CMAKE_EXTRA_ARGUMENTS="$opts"
+  cd "$BUILD"
+  make -j"$JOBS"
+  make apk
+  mkdir -p "$ROOT/out"
+  local apk
+  apk="$(find "$BUILD" -maxdepth 1 -name 'pm4ktvapp-*.apk' | head -n1)"
+  [ -n "$apk" ] || { echo "no APK produced" >&2; exit 1; }
+  local abi
+  abi="$(basename "$apk" | sed -E 's/^pm4ktvapp-(.*)-release\.apk$/\1/')"
+  cp -v "$apk" "$ROOT/out/pm4k-tv-${PM4KTV_VERSION:-dev}-${abi}.apk"
+}
+
+case "$STAGE" in
+  depends) build_depends ;;
+  kodi)    build_kodi ;;
+  all)     build_depends; build_kodi ;;
+  *) echo "unknown stage $STAGE" >&2; exit 1 ;;
+esac

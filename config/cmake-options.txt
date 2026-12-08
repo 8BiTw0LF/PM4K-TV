@@ -1,0 +1,27 @@
+# Extra CMake options for the Kodi core. One per line, '#' starts a comment.
+# Everything here is a feature PM4K never uses. Turning it off means less code,
+# fewer background threads and a smaller APK.
+
+# Network services PM4K does not need
+-DENABLE_UPNP=OFF
+-DENABLE_AIRTUNES=OFF
+-DENABLE_MICROHTTPD=OFF
+-DENABLE_EVENTCLIENTS=OFF
+-DENABLE_MDNS=OFF
+-DENABLE_PLIST=OFF
+
+# Network filesystems (PM4K streams over HTTP(S) from the Plex server)
+-DENABLE_SMBCLIENT=OFF
+-DENABLE_NFS=OFF
+
+# Disc / optical support
+-DENABLE_OPTICAL=OFF
+-DENABLE_DVDCSS=OFF
+-DENABLE_BLURAY=OFF
+-DENABLE_UDFREAD=OFF
+-DENABLE_ISO9660PP=OFF
+
+# Misc
+-DENABLE_LCMS2=OFF
+-DENABLE_XSLT=OFF
+-DENABLE_TESTING=OFF

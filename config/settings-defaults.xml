@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Default values for Kodi settings in PM4K-TV. They are merged into
+  system/settings/android.xml at build time by scripts/prepare.py, which looks up
+  the section/category/group of each id in Kodi's settings.xml.
+  These are only defaults: users can still change all of them.
+-->
+<defaults>
+  <!-- Dolby Vision: play profile 7 (UHD Blu-ray) as profile 8.1 on devices that
+       cannot decode P7 themselves, instead of falling back to HDR10. -->
+  <setting id="videoplayer.convertdovi">true</setting>
+
+  <!-- Match the display refresh rate to the video (24p etc.) at start/stop of playback. -->
+  <setting id="videoplayer.adjustrefreshrate">2</setting>
+
+  <!-- 64 MB read-ahead cache: enough for 4K remuxes over Wi-Fi, still safe on 1 GB devices. -->
+  <setting id="filecache.memorysize">64</setting>
+
+  <!-- Background services PM4K does not use. -->
+  <setting id="services.zeroconf">false</setting>
+  <setting id="services.esenabled">false</setting>
+
+  <!-- No UI click sounds (keeps the audio sink idle in menus). -->
+  <setting id="audiooutput.guisoundmode">0</setting>
+
+  <!-- Never check Kodi repositories for add-on updates (PM4K updates itself). -->
+  <setting id="general.addonupdates">2</setting>
+</defaults>

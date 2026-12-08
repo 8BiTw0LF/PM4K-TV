@@ -1,0 +1,6 @@
+src/
+work/
+out/
+__pycache__/
+*.pyc
+*.keystore

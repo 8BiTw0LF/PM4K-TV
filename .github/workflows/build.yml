@@ -1,0 +1,159 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: apk (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, arm]
+    env:
+      SRC: ${{ github.workspace }}/src
+      WORK: ${{ github.workspace }}/work
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules /usr/share/swift || true
+          df -h /
+
+      - name: Install host packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq autoconf automake autopoint bison build-essential curl flex gawk \
+            gettext gperf lib32stdc++6 lib32z1 lib32z1-dev libcurl4-openssl-dev libtool nasm \
+            ninja-build pkg-config unzip zip zlib1g-dev
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.${GITHUB_RUN_NUMBER}-$(git rev-parse --short HEAD)"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Android SDK / NDK
+        run: |
+          source config/versions.env
+          SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" --install "ndk;$ANDROID_NDK_VERSION" "platforms;$ANDROID_PLATFORM" \
+            "build-tools;$ANDROID_BUILD_TOOLS" platform-tools > /dev/null
+          ls "$ANDROID_SDK_ROOT/ndk"
+
+      - name: Fetch sources
+        run: scripts/fetch-sources.sh "$SRC"
+
+      - name: Prepare (slim + brand + bundle PM4K)
+        run: python3 scripts/prepare.py --kodi "$SRC/kodi" --pm4k "$SRC/pm4k" --modules "$SRC/repo-scripts"
+
+      - name: Depends cache key
+        id: key
+        run: |
+          source config/versions.env
+          h=$(printf '%s\n' "$KODI_REF" "$ANDROID_NDK_VERSION" "$(cat config/depends-exclude.txt)" | sha256sum | cut -c1-16)
+          echo "key=depends-v1-${{ matrix.arch }}-$h" >> "$GITHUB_OUTPUT"
+
+      - name: Restore depends
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            work/depends
+            work/tarballs
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Build depends
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: scripts/build.sh ${{ matrix.arch }} depends
+
+      - name: Save depends
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            work/depends
+            work/tarballs
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Free depends build trees
+        run: |
+          find "$SRC/kodi/tools/depends/target" -mindepth 2 -maxdepth 2 -type d \
+            \( -name '*-linux-android*' -o -name '*-linux-gnu*' \) -exec rm -rf {} + || true
+          df -h /
+
+      - name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.PM4KTV_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PM4KTV_KEYSTORE_PASSWORD }}
+        run: |
+          ks="$RUNNER_TEMP/pm4ktv.keystore"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$ks"
+            pw="$KEYSTORE_PASSWORD"
+          else
+            echo "::warning::No PM4KTV_KEYSTORE_B64 secret: signing with a throwaway key. Such APKs cannot be installed over each other as updates."
+            pw=android
+            keytool -genkeypair -noprompt -keystore "$ks" -storepass "$pw" -keypass "$pw" -alias pm4ktv \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=PM4K-TV CI"
+          fi
+          {
+            echo "KODI_ANDROID_STORE_FILE=$ks"
+            echo "KODI_ANDROID_STORE_PASSWORD=$pw"
+            echo "KODI_ANDROID_KEY_PASSWORD=$pw"
+            echo "KODI_ANDROID_KEY_ALIAS=pm4ktv"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Kodi + APK
+        env:
+          PM4KTV_VERSION: ${{ steps.ver.outputs.version }}
+        run: scripts/build.sh ${{ matrix.arch }} kodi
+
+      - name: APK size
+        run: ls -la out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pm4k-tv-${{ matrix.arch }}
+          path: out/*.apk
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: apk
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          [ -f "$notes" ] || notes=/dev/null
+          gh release create "$GITHUB_REF_NAME" dist/*.apk --title "PM4K-TV ${GITHUB_REF_NAME#v}" --notes-file "$notes"

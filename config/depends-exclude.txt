@@ -1,0 +1,12 @@
+# tools/depends targets that are not built for Android.
+# Must match the features turned off in cmake-options.txt.
+libbluray
+udfread
+libmicrohttpd
+libgcrypt
+libgpg-error
+libxslt
+libplist
+libshairplay
+mariadb
+samba

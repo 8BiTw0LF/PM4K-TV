@@ -1,0 +1,6 @@
+# Kodi system add-ons that are removed from the APK.
+# These either run in the background (update checks, repository refresh)
+# or only serve features that are compiled out.
+repository.xbmc.org
+service.xbmc.versioncheck
+webinterface.default
