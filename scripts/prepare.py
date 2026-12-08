@@ -118,49 +118,6 @@ def slim_depends(kodi):
     write(path, text)
 
 
-def env_file(name):
-    out = {}
-    for line in read(os.path.join(CONFIG, name)).splitlines():
-        line = line.strip()
-        if line and not line.startswith('#'):
-            k, v = line.split('=', 1)
-            out[k.strip()] = v.strip()
-    return out
-
-
-def depends_flags(kodi):
-    flags = env_file('depends-flags.env')
-
-    step('depends: size-optimised compiler/linker flags')
-    path = os.path.join(kodi, 'tools/depends/configure.ac')
-    text = read(path)
-    old_c = 'platform_cflags="-DANDROID -fexceptions -funwind-tables -fstack-protector-strong -no-canonical-prefixes -fPIC -DPIC"\n'
-    old_l = 'platform_ldflags="-Wl,--exclude-libs,libgcc.a -Wl,--exclude-libs,libatomic.a -L$prefix/$deps_dir/lib/android-$use_ndk_api"\n'
-    for old in (old_c, old_l):
-        if text.count(old) != 1:
-            die('configure.ac: android flags anchor not found')
-    text = text.replace(old_c, old_c[:-2] + ' ' + flags['EXTRA_CFLAGS'] + '"\n')
-    text = text.replace(old_l, old_l[:-2] + ' ' + flags['EXTRA_LDFLAGS'] + '"\n')
-    write(path, text)
-
-    step('depends: FFmpeg without muxers and unused encoders')
-    path = os.path.join(kodi, 'tools/depends/target/ffmpeg/Makefile')
-    text = read(path)
-    anchor = 'include FFMPEG-VERSION\n'
-    if anchor not in text:
-        die('ffmpeg Makefile: anchor not found')
-    write(path, text.replace(anchor, anchor + '# PM4K-TV\nFFMPEG_CONFIGURE_OPTIONS += ' + flags['FFMPEG_OPTIONS'] + '\n', 1))
-
-
-def slim_media(kodi):
-    step('media: removing Kodi QR codes and teletext font')
-    for rel in ('media/qr', 'media/Fonts/teletext.ttf'):
-        path = os.path.join(kodi, rel)
-        if not os.path.exists(path):
-            die('media: {} not found'.format(rel))
-        shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
-
-
 def remove_addons(kodi):
     step('addons: removing unused system add-ons')
     remove = list_file('addons-remove.txt')
@@ -426,8 +383,6 @@ def main():
 
     brand(kodi)
     slim_depends(kodi)
-    depends_flags(kodi)
-    slim_media(kodi)
     remove_addons(kodi)
     slim_estuary(kodi)
     slim_python(kodi)

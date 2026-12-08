@@ -79,10 +79,6 @@ is compiled out or removed so the app also runs well on old boxes and TVs:
 * **Kodi's own UI is gone:** Kodi Home is replaced by PM4K. The Estuary skin is kept
   only for the dialogs PM4K borrows (keyboard, lists, player surface) and its fonts;
   its wallpapers, themes and all translations but English and Danish are removed.
-* **Smaller binary:** everything is compiled with `-ffunction-sections`/`-fdata-sections`
-  and linked with `--gc-sections`, and FFmpeg is built without muxers and with only
-  the encoders Kodi needs (AC3 for passthrough, PNG/JPEG thumbnails). See
-  [`config/depends-flags.env`](config/depends-flags.env).
 * **Python:** dev tools, GUI toolkits and packaging tools are pruned from the bundled
   standard library ([`config/python-prune.txt`](config/python-prune.txt)).
 * **Defaults** ([`config/settings-defaults.xml`](config/settings-defaults.xml)): Dolby
