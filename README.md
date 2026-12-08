@@ -73,7 +73,14 @@ is compiled out or removed so the app also runs well on old boxes and TVs:
 * **Libraries not built:** libbluray, udfread, libmicrohttpd, libgcrypt, libxslt,
   libplist, libshairplay, MariaDB, Samba. See [`config/depends-exclude.txt`](config/depends-exclude.txt).
 * **Removed add-ons:** the Kodi add-on repository (no background repository refresh),
-  the version-check service and the web interface. See [`config/addons-remove.txt`](config/addons-remove.txt).
+  version check, web interface, all library scrapers, game controllers, weather
+  icons, CD-ripping encoders and the PIL/pycryptodome Python modules.
+  See [`config/addons-remove.txt`](config/addons-remove.txt).
+* **Kodi's own UI is gone:** Kodi Home is replaced by PM4K. The Estuary skin is kept
+  only for the dialogs PM4K borrows (keyboard, lists, player surface) and its fonts;
+  its wallpapers, themes and all translations but English and Danish are removed.
+* **Python:** dev tools, GUI toolkits and packaging tools are pruned from the bundled
+  standard library ([`config/python-prune.txt`](config/python-prune.txt)).
 * **Defaults** ([`config/settings-defaults.xml`](config/settings-defaults.xml)): Dolby
   Vision compatibility mode on, refresh-rate switching on start/stop, 64 MB stream
   cache, no UI sounds, Zeroconf and event server off, no add-on update checks.

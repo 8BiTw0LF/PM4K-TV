@@ -142,8 +142,20 @@ jobs:
           PM4KTV_VERSION: ${{ steps.ver.outputs.version }}
         run: scripts/build.sh ${{ matrix.arch }} kodi
 
-      - name: APK size
-        run: ls -la out/
+      - name: APK size report
+        run: |
+          apk=$(ls out/*.apk)
+          {
+            echo "### ${{ matrix.arch }}: $(du -h "$apk" | cut -f1)"
+            echo '```'
+            echo "Largest entries (uncompressed / compressed):"
+            unzip -v "$apk" | awk 'NR>3 && $1 ~ /^[0-9]+$/ {printf "%10d %10d  %s\n", $1, $3, $8}' | sort -rn | head -25
+            echo
+            echo "By top-level folder (uncompressed MB):"
+            unzip -Z1 "$apk" > /dev/null
+            unzip -v "$apk" | awk 'NR>3 && $1 ~ /^[0-9]+$/ {split($8,p,"/"); k=p[1]"/"p[2]; s[k]+=$1} END {for (k in s) printf "%8.1f  %s\n", s[k]/1048576, k}' | sort -rn | head -20
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:

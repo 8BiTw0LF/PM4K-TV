@@ -1,0 +1,21 @@
+# Paths inside the bundled Python standard library that are not shipped.
+# Relative to lib/python3.x/. Shell globs are allowed.
+ensurepip
+idlelib
+lib2to3
+tkinter
+turtledemo
+turtle.py
+pydoc_data
+venv
+distutils
+__phello__
+site-packages/setuptools
+site-packages/pkg_resources
+site-packages/_distutils_hack
+site-packages/pip
+site-packages/PIL
+site-packages/Cryptodome
+site-packages/*.dist-info
+site-packages/*.egg-info
+site-packages/*.pth

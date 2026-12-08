@@ -128,14 +128,48 @@ def remove_addons(kodi):
     for addon in remove:
         before = len(lines)
         lines = [l for l in lines if not l.startswith('addons/{}/'.format(addon))]
-        if len(lines) == before:
-            die('addons.txt: {} not listed'.format(addon))
-        mtext, n = re.subn(r'^\s*<addon( optional="true")?>{}</addon>\n'.format(re.escape(addon)), '', mtext, flags=re.M)
-        if n != 1:
-            die('addon-manifest.xml: {} not listed'.format(addon))
-        shutil.rmtree(os.path.join(kodi, 'addons', addon))
+        path = os.path.join(kodi, 'addons', addon)
+        if len(lines) == before and not os.path.isdir(path):
+            die('{} is neither in addons.txt nor in addons/'.format(addon))
+        mtext = re.sub(r'^\s*<addon( optional="true")?>{}</addon>\n'.format(re.escape(addon)), '', mtext, flags=re.M)
+        shutil.rmtree(path, ignore_errors=True)
     write(addons_txt, ''.join(lines))
     write(manifest, mtext)
+
+
+def slim_estuary(kodi):
+    # Estuary only provides Kodi's dialogs (keyboard, select, video player
+    # surface) and fonts for PM4K. Drop wallpapers, colour themes, screenshots
+    # and all translations but English and Danish.
+    step('skin: trimming Estuary to what PM4K uses')
+    skin = os.path.join(kodi, 'addons/skin.estuary')
+    for rel in ('extras', 'themes'):
+        if not os.path.isdir(os.path.join(skin, rel)):
+            die('Estuary: {} not found'.format(rel))
+        shutil.rmtree(os.path.join(skin, rel))
+    for f in glob.glob(os.path.join(skin, 'resources', 'screenshot-*.jpg')) + [os.path.join(skin, 'resources', 'fanart.jpg')]:
+        os.remove(f)
+    keep = {'resource.language.en_gb', 'resource.language.da_dk'}
+    for d in os.listdir(os.path.join(skin, 'language')):
+        if d not in keep:
+            shutil.rmtree(os.path.join(skin, 'language', d))
+    text = read(os.path.join(skin, 'addon.xml'))
+    text = re.sub(r'\s*<screenshot>[^<]*</screenshot>', '', text)
+    text = re.sub(r'\s*<fanart>[^<]*</fanart>', '', text)
+    write(os.path.join(skin, 'addon.xml'), text)
+
+
+def slim_python(kodi):
+    # The APK ships the whole Python standard library. Drop the parts no add-on
+    # here uses (dev tools, GUI toolkits, packaging tools).
+    step('python: pruning unused standard library modules')
+    mk = os.path.join(kodi, 'tools/android/packaging/Makefile.in')
+    text = read(mk)
+    old = 'rm -rf test config config-@PYTHON_VERSION@ lib-dynload ;'
+    if old not in text:
+        die('packaging Makefile.in: python prune anchor not found')
+    prune = ' '.join(list_file('python-prune.txt'))
+    write(mk, text.replace(old, 'rm -rf test config config-@PYTHON_VERSION@ lib-dynload ' + prune + ' ;'))
 
 
 def bundle_addons(kodi, pm4k, modules):
@@ -350,6 +384,8 @@ def main():
     brand(kodi)
     slim_depends(kodi)
     remove_addons(kodi)
+    slim_estuary(kodi)
+    slim_python(kodi)
     bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
     merge_settings(kodi)
     kiosk_startup(kodi)

@@ -10,3 +10,8 @@ libplist
 libshairplay
 mariadb
 samba
+# Python modules PM4K does not import (and what only they need)
+pythonmodule-pil
+pythonmodule-pycryptodome
+pythonmodule-setuptools
+libjpeg-turbo

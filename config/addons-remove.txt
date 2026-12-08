@@ -1,6 +1,34 @@
-# Kodi system add-ons that are removed from the APK.
-# These either run in the background (update checks, repository refresh)
-# or only serve features that are compiled out.
+# Kodi system add-ons that are removed from the APK. PM4K is the only UI, so
+# everything that belongs to Kodi's own media centre goes.
+
+# Background services / network
 repository.xbmc.org
 service.xbmc.versioncheck
 webinterface.default
+
+# Library scrapers (PM4K gets all metadata from the Plex server)
+metadata.album.universal
+metadata.artists.universal
+metadata.common.allmusic.com
+metadata.common.fanart.tv
+metadata.common.htbackdrops.com
+metadata.common.musicbrainz.org
+metadata.common.theaudiodb.com
+metadata.generic.albums
+metadata.generic.artists
+metadata.local
+metadata.themoviedb.org.python
+metadata.tvshows.themoviedb.org.python
+
+# Games, weather, CD ripping
+game.controller.default
+game.controller.keyboard
+game.controller.mouse
+game.controller.snes
+resource.images.weathericons.default
+audioencoder.kodi.builtin.aac
+audioencoder.kodi.builtin.wma
+
+# Python modules PM4K does not import
+script.module.pil
+script.module.pycryptodome
