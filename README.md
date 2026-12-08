@@ -1,14 +1,17 @@
 # PM4K-TV
 
-A lightweight Plex client for **Android, Android TV and Google TV**, built from a
-stripped-down Kodi core with [PM4K / PlexMod for Kodi](https://github.com/pannal/plex-for-kodi)
+A lightweight Plex client for **TV boxes and TVs running Android TV, Google TV or
+Fire TV**, built from a stripped-down Kodi core with [PM4K / PlexMod for Kodi](https://github.com/pannal/plex-for-kodi)
 as the only user interface.
+
+> **Made for TV boxes and TVs only**, operated with a remote. Phones and tablets are
+> not supported: there is no touch control and no portrait layout.
 
 ## ⬇️ Download
 
 | | Downloader code | Direct link |
 |---|---|---|
-| **Most devices** (64-bit) | **`CODE_ARM64`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
+| **Most TV boxes** (64-bit) | **`CODE_ARM64`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
 | **Older boxes / TVs** (32-bit) | **`CODE_ARM32`** | [pm4k-tv-armeabi-v7a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk) |
 
 Open the **Downloader** app on your TV, type the code, install. Details: [Install](#install).
@@ -40,7 +43,7 @@ The app opens straight into PM4K and plays through Kodi's player, which gives yo
 
 | Device | Downloader code |
 |---|---|
-| **Most devices** (Shield, Chromecast with Google TV, Google TV Streamer, Onn 4K Pro, newer TVs) | **`CODE_ARM64`** |
+| **Most TV boxes** (Shield, Chromecast with Google TV, Google TV Streamer, Onn 4K Pro, Fire TV 4K, newer TVs) | **`CODE_ARM64`** |
 | **Older boxes and TVs**, or if the first one won't install | **`CODE_ARM32`** |
 
 The codes always point to the newest release.
