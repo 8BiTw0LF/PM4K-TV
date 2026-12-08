@@ -67,6 +67,8 @@ jobs:
         run: scripts/fetch-sources.sh "$SRC"
 
       - name: Prepare (slim + brand + bundle PM4K)
+        env:
+          PM4KTV_VERSION: ${{ steps.ver.outputs.version }}
         run: python3 scripts/prepare.py --kodi "$SRC/kodi" --pm4k "$SRC/pm4k" --modules "$SRC/repo-scripts"
 
       - name: Depends cache key
@@ -74,7 +76,7 @@ jobs:
         run: |
           source config/versions.env
           h=$(printf '%s\n' "$KODI_REF" "$ANDROID_NDK_VERSION" "$(cat config/depends-exclude.txt)" | sha256sum | cut -c1-16)
-          echo "key=depends-v1-${{ matrix.arch }}-$h" >> "$GITHUB_OUTPUT"
+          echo "key=depends-v2-release-${{ matrix.arch }}-$h" >> "$GITHUB_OUTPUT"
 
       - name: Restore depends
         id: cache

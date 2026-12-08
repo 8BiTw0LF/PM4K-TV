@@ -44,7 +44,8 @@ build_depends() {
     --host="$HOST" \
     --with-sdk-path="$SDK" \
     --with-ndk-path="$NDK" \
-    --prefix="$PREFIX"
+    --prefix="$PREFIX" \
+    --disable-debug
   make -j"$JOBS"
 }
 
@@ -57,7 +58,7 @@ build_kodi() {
     cd "$KODI/tools/depends"
     ./bootstrap
     ./configure --with-tarballs="$TARBALLS" --host="$HOST" --with-sdk-path="$SDK" \
-      --with-ndk-path="$NDK" --prefix="$PREFIX"
+      --with-ndk-path="$NDK" --prefix="$PREFIX" --disable-debug
   fi
   make -C "$KODI/tools/depends/target/cmakebuildsys" BUILD_DIR="$BUILD" CMAKE_EXTRA_ARGUMENTS="$opts"
   cd "$BUILD"

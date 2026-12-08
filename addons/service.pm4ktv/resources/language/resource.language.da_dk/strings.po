@@ -1,0 +1,53 @@
+# PM4K TV service
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: da_DK\n"
+
+msgctxt "#32000"
+msgid "Updates"
+msgstr "Opdateringer"
+
+msgctxt "#32001"
+msgid "Check for PM4K TV updates automatically"
+msgstr "Søg automatisk efter PM4K TV-opdateringer"
+
+msgctxt "#32002"
+msgid "Checks once a day for a new version of the app. PM4K itself is updated by PM4K."
+msgstr "Søger én gang om dagen efter en ny version af appen. PM4K opdaterer sig selv."
+
+msgctxt "#32003"
+msgid "Check for updates now"
+msgstr "Søg efter opdateringer nu"
+
+msgctxt "#32004"
+msgid "Skipped version"
+msgstr "Sprunget over"
+
+msgctxt "#32010"
+msgid "Downloading PM4K TV {0}..."
+msgstr "Henter PM4K TV {0}..."
+
+msgctxt "#32011"
+msgid "PM4K TV {0} is available (you have {1}). Install it now?"
+msgstr "PM4K TV {0} er klar (du har {1}). Vil du installere den nu?"
+
+msgctxt "#32012"
+msgid "Not now"
+msgstr "Ikke nu"
+
+msgctxt "#32013"
+msgid "Install"
+msgstr "Installer"
+
+msgctxt "#32014"
+msgid "The update could not be downloaded. Try again later."
+msgstr "Opdateringen kunne ikke hentes. Prøv igen senere."
+
+msgctxt "#32015"
+msgid "PM4K TV {0} is the newest version."
+msgstr "PM4K TV {0} er den nyeste version."
+
+msgctxt "#32016"
+msgid "Updates are only available in release builds of PM4K TV."
+msgstr "Opdateringer findes kun i udgivne versioner af PM4K TV."

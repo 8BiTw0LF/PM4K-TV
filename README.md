@@ -52,6 +52,14 @@ Kodi and does not touch an existing Kodi installation.
 On first launch the app starts PM4K directly. PM4K's setting
 *"Start Plex On Kodi Startup"* controls this afterwards.
 
+## Updates
+
+* **PM4K** updates itself through its own stable channel, no new APK needed.
+* **The app** (Kodi core, decoders, Dolby Vision handling) checks this repository's
+  releases once a day, downloads only the APK for your device's architecture and
+  opens Android's installer. Nothing happens during playback.
+  The first time, Android asks you to allow PM4K TV to install apps.
+
 ## Dolby Vision: what works
 
 | Source | Result on Android |

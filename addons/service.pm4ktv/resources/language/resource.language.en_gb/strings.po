@@ -1,0 +1,53 @@
+# PM4K TV service
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en_GB\n"
+
+msgctxt "#32000"
+msgid "Updates"
+msgstr ""
+
+msgctxt "#32001"
+msgid "Check for PM4K TV updates automatically"
+msgstr ""
+
+msgctxt "#32002"
+msgid "Checks once a day for a new version of the app. PM4K itself is updated by PM4K."
+msgstr ""
+
+msgctxt "#32003"
+msgid "Check for updates now"
+msgstr ""
+
+msgctxt "#32004"
+msgid "Skipped version"
+msgstr ""
+
+msgctxt "#32010"
+msgid "Downloading PM4K TV {0}..."
+msgstr ""
+
+msgctxt "#32011"
+msgid "PM4K TV {0} is available (you have {1}). Install it now?"
+msgstr ""
+
+msgctxt "#32012"
+msgid "Not now"
+msgstr ""
+
+msgctxt "#32013"
+msgid "Install"
+msgstr ""
+
+msgctxt "#32014"
+msgid "The update could not be downloaded. Try again later."
+msgstr ""
+
+msgctxt "#32015"
+msgid "PM4K TV {0} is the newest version."
+msgstr ""
+
+msgctxt "#32016"
+msgid "Updates are only available in release builds of PM4K TV."
+msgstr ""

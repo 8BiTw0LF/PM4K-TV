@@ -9,6 +9,7 @@ moves something fails here loudly instead of silently building a fat APK.
 """
 import argparse
 import glob
+import json
 import os
 import re
 import shutil
@@ -215,6 +216,97 @@ def merge_settings(kodi):
     tree.write(android_path, encoding='utf-8', xml_declaration=True)
 
 
+def version_code(version):
+    m = re.match(r'^(\d+)\.(\d+)\.(\d+)', version)
+    if not m:
+        die('bad version: ' + version)
+    major, minor, patch = (int(x) for x in m.groups())
+    if minor > 999 or patch > 999:
+        die('version parts must be < 1000: ' + version)
+    return major * 1000000 + minor * 1000 + patch
+
+
+def android_integration(kodi, version):
+    step('android: version {} (code {})'.format(version, version_code(version)))
+    code = version_code(version)
+    if code < 1:
+        code = 1
+    install = os.path.join(kodi, 'cmake/scripts/android/Install.cmake')
+    text = read(install)
+    anchor = 'math(EXPR APP_VERSION_CODE_ANDROID "(${major} * 100 + ${minor}) * 1000 + ${patch}")\n'
+    if anchor not in text:
+        die('Install.cmake: versionCode anchor not found')
+    text = text.replace(anchor, anchor + 'set(APP_VERSION_CODE_ANDROID {})  # PM4K-TV\n'.format(code))
+
+    step('android: update installer provider')
+    anchor = '                  src/content/XBMCYTDLContentProvider.java\n'
+    if anchor not in text:
+        die('Install.cmake: package_files anchor not found')
+    text = text.replace(anchor, anchor + '                  src/content/PM4KUpdateProvider.java\n')
+    write(install, text)
+    shutil.copyfile(os.path.join(ROOT, 'android', 'PM4KUpdateProvider.java.in'),
+                    os.path.join(kodi, 'tools/android/packaging/xbmc/src/content/PM4KUpdateProvider.java.in'))
+
+    manifest = os.path.join(kodi, 'tools/android/packaging/xbmc/AndroidManifest.xml.in')
+    text = read(manifest)
+    for old, new in [
+        ('android:versionName="@APP_VERSION@"', 'android:versionName="{}"'.format(version)),
+        ('    <uses-permission android:name="android.permission.INTERNET" />\n',
+         '    <uses-permission android:name="android.permission.INTERNET" />\n'
+         '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n'),
+        ('        <provider\n            android:name=".content.XBMCMediaContentProvider"',
+         '        <provider\n'
+         '            android:name=".content.PM4KUpdateProvider"\n'
+         '            android:authorities="@APP_PACKAGE@.update"\n'
+         '            android:exported="false"\n'
+         '            android:grantUriPermissions="true" />\n\n'
+         '        <provider\n            android:name=".content.XBMCMediaContentProvider"'),
+    ]:
+        if old not in text:
+            die('AndroidManifest.xml.in: anchor not found: ' + old.strip()[:60])
+        text = text.replace(old, new, 1)
+    write(manifest, text)
+
+    gradle = os.path.join(kodi, 'tools/android/packaging/xbmc/build.gradle.in')
+    text = read(gradle)
+    if 'versionName "@APP_VERSION@"' not in text:
+        die('build.gradle.in: versionName anchor not found')
+    write(gradle, text.replace('versionName "@APP_VERSION@"', 'versionName "{}"'.format(version)))
+
+    step('android: allow StartAndroidActivity without a target package')
+    app = os.path.join(kodi, 'xbmc/platform/android/activity/XBMCApp.cpp')
+    text = read(app)
+    old = '  newIntent.setPackage(package);\n'
+    if text.count(old) != 1:
+        die('XBMCApp.cpp: setPackage anchor not found')
+    write(app, text.replace(old, '  if (!package.empty())  // PM4K-TV: lets the updater open the system installer\n  '
+                                 + old.lstrip(' ')))
+
+    step('android: no AirTunes library in the APK')
+    mk = os.path.join(kodi, 'tools/android/packaging/Makefile.in')
+    text = read(mk)
+    for old, new in [
+        ('OBJS = libshairplay.so\n', 'OBJS =\n'),
+        ('\tcp -fpL $(SRCLIBS) xbmc/obj/local/$(CPU)/\n',
+         '\t$(if $(strip $(SRCLIBS)),cp -fpL $(SRCLIBS) xbmc/obj/local/$(CPU)/,true)\n'),
+    ]:
+        if old not in text:
+            die('packaging Makefile.in: anchor not found: ' + old.strip())
+        text = text.replace(old, new, 1)
+    write(mk, text)
+
+    step('service.pm4ktv: build info')
+    info = {
+        'version': version,
+        'version_code': code,
+        'package': BRANDING['APP_PACKAGE'],
+        'repo': '8BiTw0LF/PM4K-TV',
+    }
+    res = os.path.join(kodi, 'addons', 'service.pm4ktv', 'resources')
+    os.makedirs(res, exist_ok=True)
+    write(os.path.join(res, 'build.json'), json.dumps(info, indent=2) + '\n')
+
+
 def cmake_options():
     return ' '.join(list_file('cmake-options.txt'))
 
@@ -224,7 +316,7 @@ def main():
     ap.add_argument('--kodi', required=True)
     ap.add_argument('--pm4k', required=True)
     ap.add_argument('--modules', required=True)
-    ap.add_argument('--print-cmake-options', action='store_true')
+    ap.add_argument('--version', default=os.environ.get('PM4KTV_VERSION', '0.0.0-dev'))
     args = ap.parse_args()
 
     kodi = os.path.abspath(args.kodi)
@@ -236,6 +328,7 @@ def main():
     remove_addons(kodi)
     bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
     merge_settings(kodi)
+    android_integration(kodi, args.version)
 
     for patch in sorted(glob.glob(os.path.join(ROOT, 'patches', '*.patch'))):
         step('patch: ' + os.path.basename(patch))

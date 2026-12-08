@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings version="1">
+    <section id="service.pm4ktv">
+        <category id="updates" label="32000">
+            <group id="1">
+                <setting id="update_check" type="boolean" label="32001" help="32002">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle"/>
+                </setting>
+                <setting id="check_now" type="action" label="32003">
+                    <level>0</level>
+                    <data>RunScript(service.pm4ktv)</data>
+                    <control type="button" format="action"/>
+                </setting>
+                <setting id="skipped_version" type="string" label="32004">
+                    <level>4</level>
+                    <default/>
+                    <constraints><allowempty>true</allowempty></constraints>
+                    <control type="edit" format="string"/>
+                </setting>
+            </group>
+        </category>
+    </section>
+</settings>
