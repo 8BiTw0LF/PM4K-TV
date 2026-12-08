@@ -63,7 +63,13 @@ build_kodi() {
   make -C "$KODI/tools/depends/target/cmakebuildsys" BUILD_DIR="$BUILD" CMAKE_EXTRA_ARGUMENTS="$opts"
   cd "$BUILD"
   make -j"$JOBS"
-  make apk
+  # Gradle pulls its plugins from Maven Central, which sometimes answers 429.
+  local i
+  for i in 1 2 3; do
+    make apk && break
+    [ "$i" = 3 ] && exit 1
+    echo "make apk failed (attempt $i), retrying in 60s"; sleep 60
+  done
   mkdir -p "$ROOT/out"
   local apk
   apk="$(find "$KODI" "$BUILD" -maxdepth 1 -name 'pm4ktvapp-*.apk' 2>/dev/null | head -n1)"

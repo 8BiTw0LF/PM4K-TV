@@ -106,6 +106,15 @@ jobs:
             \( -name '*-linux-android*' -o -name '*-linux-gnu*' \) -exec rm -rf {} + || true
           df -h /
 
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('config/versions.env') }}
+          restore-keys: gradle-
+
       - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.PM4KTV_KEYSTORE_B64 }}
