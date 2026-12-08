@@ -11,8 +11,8 @@ as the only user interface.
 
 | | Downloader code | Direct link |
 |---|---|---|
-| **Most TV boxes** (64-bit) | **`CODE_ARM64`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
-| **Older boxes / TVs** (32-bit) | **`CODE_ARM32`** | [pm4k-tv-armeabi-v7a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk) |
+| **Most TV boxes** (64-bit) | **`2084194`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
+| **Older boxes / TVs** (32-bit) | **`3140476`** | [pm4k-tv-armeabi-v7a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk) |
 
 Open the **Downloader** app on your TV, type the code, install. Details: [Install](#install).
 
@@ -43,8 +43,8 @@ The app opens straight into PM4K and plays through Kodi's player, which gives yo
 
 | Device | Downloader code |
 |---|---|
-| **Most TV boxes** (Shield, Chromecast with Google TV, Google TV Streamer, Onn 4K Pro, Fire TV 4K, newer TVs) | **`CODE_ARM64`** |
-| **Older boxes and TVs**, or if the first one won't install | **`CODE_ARM32`** |
+| **Most TV boxes** (Shield, Chromecast with Google TV, Google TV Streamer, Onn 4K Pro, Fire TV 4K, newer TVs) | **`2084194`** |
+| **Older boxes and TVs**, or if the first one won't install | **`3140476`** |
 
 The codes always point to the newest release.
 
