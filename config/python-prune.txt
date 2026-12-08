@@ -19,3 +19,22 @@ site-packages/Cryptodome
 site-packages/*.dist-info
 site-packages/*.egg-info
 site-packages/*.pth
+# Not imported by PM4K, its modules or anything they pull in
+xmlrpc
+multiprocessing
+curses
+dbm
+wsgiref
+doctest.py
+pydoc.py
+mailbox.py
+imaplib.py
+nntplib.py
+smtplib.py
+poplib.py
+telnetlib.py
+cgi.py
+cgitb.py
+xdrlib.py
+aifc.py
+sunau.py
