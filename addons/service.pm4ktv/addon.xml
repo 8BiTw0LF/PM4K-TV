@@ -14,9 +14,9 @@
     </extension>
     <extension point="xbmc.addon.metadata">
         <summary lang="en_GB">PM4K TV setup and app updates</summary>
-        <description lang="en_GB">Starts PM4K with the app on first launch and keeps PM4K TV itself up to date from its GitHub releases. PM4K updates itself.</description>
+        <description lang="en_GB">Keeps PM4K TV in PM4K (the app closes when PM4K exits) and keeps PM4K TV itself up to date from its GitHub releases. PM4K updates itself.</description>
         <summary lang="da_DK">PM4K TV opsætning og app-opdateringer</summary>
-        <description lang="da_DK">Starter PM4K sammen med appen første gang og holder PM4K TV opdateret fra projektets GitHub-udgivelser. PM4K opdaterer sig selv.</description>
+        <description lang="da_DK">Holder PM4K TV i PM4K (appen lukker, når PM4K lukkes) og holder PM4K TV opdateret fra projektets GitHub-udgivelser. PM4K opdaterer sig selv.</description>
         <platform>all</platform>
         <license>GPL-2.0-or-later</license>
         <source>https://github.com/8BiTw0LF/pm4k-tv</source>

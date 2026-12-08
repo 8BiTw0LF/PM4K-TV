@@ -2,7 +2,8 @@
 """
 PM4K-TV background service.
 
-1. First run: turns on PM4K's own auto-start setting once and starts PM4K.
+1. Kiosk guard: PM4K is the whole app. If PM4K exits, the app closes instead of
+   falling back to Kodi's menus.
 2. App updates: checks this project's GitHub releases (at start, then once a day),
    and when a newer PM4K-TV release exists, downloads only the APK for this
    device's architecture and opens Android's installer.
@@ -16,6 +17,7 @@ import os
 import re
 import struct
 import sys
+import time
 
 import xbmc
 import xbmcaddon
@@ -26,7 +28,6 @@ ADDON = xbmcaddon.Addon()
 ADDON_ID = ADDON.getAddonInfo('id')
 ADDON_PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
-FIRST_RUN_MARKER = os.path.join(PROFILE, 'first_run_done')
 
 CHECK_INTERVAL = 24 * 3600
 START_DELAY = 90
@@ -54,36 +55,54 @@ def load_build_info():
 BUILD = load_build_info()
 
 
-# ----------------------------------------------------------------- first run
+# --------------------------------------------------------------------- kiosk
+# The skin's Startup window launches PM4K (see prepare.py). This guard makes sure
+# the user never ends up in Kodi's own menus: if PM4K is not running, the app
+# quits instead of showing Kodi Home.
 
-def pm4k_busy():
-    for prop in ('running', 'started', 'waiting_for_start'):
+KIOSK_GRACE = 3          # seconds PM4K may be gone (it restarts itself after a self-update)
+KIOSK_START_TIMEOUT = 45 # seconds to wait for PM4K's first start
+
+
+def pm4k_active():
+    for prop in ('running', 'started', 'waiting_for_start', 'rendering'):
         if xbmc.getInfoLabel('Window(10000).Property(script.plex.{})'.format(prop)):
             return True
     return False
 
 
-def first_run(monitor):
-    if os.path.exists(FIRST_RUN_MARKER):
-        return
-    try:
-        pm4k = xbmcaddon.Addon('script.plexmod')
-    except RuntimeError:
-        log('script.plexmod not available')
-        return
+class KioskGuard(object):
+    def __init__(self):
+        self.seen_running = False
+        self.gone_since = None
+        self.started_at = time.time()
+        self.relaunched = False
 
-    pm4k.setSetting('kiosk.mode', 'true')
-    pm4k.setSetting('kiosk.always', 'true')
-    os.makedirs(PROFILE, exist_ok=True)
-    with open(FIRST_RUN_MARKER, 'w') as f:
-        f.write('1')
-    log('first run: enabled PM4K auto-start')
-
-    # PM4K's own service may have read kiosk.mode before we set it.
-    if monitor.waitForAbort(3):
-        return
-    if not pm4k_busy():
-        xbmc.executebuiltin('RunScript(script.plexmod,2)')
+    def tick(self):
+        if pm4k_active():
+            self.seen_running = True
+            self.gone_since = None
+            return
+        if xbmc.Player().isPlaying():
+            return
+        now = time.time()
+        if not self.seen_running:
+            # PM4K never came up (startup window failed?) - try once ourselves.
+            if not self.relaunched and now - self.started_at > 8:
+                log('PM4K not started yet, launching it')
+                self.relaunched = True
+                xbmc.executebuiltin('RunScript(script.plexmod,2)')
+            elif now - self.started_at > KIOSK_START_TIMEOUT:
+                log('PM4K failed to start, quitting', xbmc.LOGERROR)
+                xbmc.executebuiltin('Quit')
+                self.started_at = float('inf')
+            return
+        if self.gone_since is None:
+            self.gone_since = now
+        elif now - self.gone_since > KIOSK_GRACE:
+            log('PM4K exited, closing the app instead of showing Kodi')
+            self.gone_since = float('inf')
+            xbmc.executebuiltin('Quit')
 
 
 # ------------------------------------------------------------------- updates
@@ -236,16 +255,15 @@ def check_for_update(monitor, manual=False):
 
 def main():
     monitor = xbmc.Monitor()
-    first_run(monitor)
+    guard = KioskGuard()
+    updates = bool(BUILD.get('package')) and xbmc.getCondVisibility('System.Platform.Android')
+    next_check = time.time() + START_DELAY
 
-    if not BUILD.get('package') or xbmc.getCondVisibility('!System.Platform.Android'):
-        return
-    if monitor.waitForAbort(START_DELAY):
-        return
-    while True:
-        check_for_update(monitor)
-        if monitor.waitForAbort(CHECK_INTERVAL):
-            return
+    while not monitor.waitForAbort(1):
+        guard.tick()
+        if updates and time.time() >= next_check and not xbmc.Player().isPlaying():
+            next_check = time.time() + CHECK_INTERVAL
+            check_for_update(monitor)
 
 
 def manual_check():

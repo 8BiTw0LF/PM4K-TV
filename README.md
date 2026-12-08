@@ -56,8 +56,8 @@ Many older TVs run a 32-bit Android even on a 64-bit chip. If the 64-bit APK say
 "App not installed", use the 32-bit one. PM4K TV installs next to Kodi and does not
 touch an existing Kodi installation.
 
-On first launch the app starts PM4K directly. PM4K's setting
-*"Start Plex On Kodi Startup"* controls this afterwards.
+The app opens straight into PM4K; Kodi's own menus are never shown. Leaving PM4K
+closes the app.
 
 ## Lightweight by design
 

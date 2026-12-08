@@ -179,6 +179,30 @@ def bundle_addons(kodi, pm4k, modules):
     write(manifest, mtext)
 
 
+def kiosk_startup(kodi):
+    # Kodi always goes Startup -> Home. Estuary's Home (all of Kodi's menus) is
+    # replaced by an empty black window that launches PM4K once. If PM4K exits,
+    # service.pm4ktv closes the app, so Kodi's menus are never reachable.
+    step('kiosk: replace Kodi Home with a black window that launches PM4K')
+    path = os.path.join(kodi, 'addons/skin.estuary/xml/Home.xml')
+    if '<defaultcontrol>9000</defaultcontrol>' not in read(path):
+        die('Estuary Home.xml changed upstream')
+    write(path, '''<?xml version="1.0" encoding="UTF-8"?>
+<!-- PM4K-TV: no Kodi menus. Launch PM4K once; service.pm4ktv quits the app when PM4K exits. -->
+<window>
+	<backgroundcolor>FF000000</backgroundcolor>
+	<onload condition="String.IsEmpty(Window(Home).Property(pm4ktv.launched))">RunScript(script.plexmod,2)</onload>
+	<onload condition="String.IsEmpty(Window(Home).Property(pm4ktv.launched))">SetProperty(pm4ktv.launched,1,home)</onload>
+	<controls>
+		<control type="image">
+			<left>0</left><top>0</top><width>1920</width><height>1080</height>
+			<texture>colors/black.png</texture>
+		</control>
+	</controls>
+</window>
+''')
+
+
 def merge_settings(kodi):
     step('settings: merging PM4K-TV defaults into android.xml')
     settings = ET.parse(os.path.join(kodi, 'system/settings/settings.xml')).getroot()
@@ -328,6 +352,7 @@ def main():
     remove_addons(kodi)
     bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
     merge_settings(kodi)
+    kiosk_startup(kodi)
     android_integration(kodi, args.version)
 
     for patch in sorted(glob.glob(os.path.join(ROOT, 'patches', '*.patch'))):
