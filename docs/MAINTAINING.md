@@ -57,8 +57,8 @@ the step in `prepare.py` rather than skipping it.
 ## Releases
 
 1. Optionally add release notes in `docs/releases/vX.Y.Z.md`.
-2. `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. CI builds both APKs and publishes the GitHub release.
+2. Set `VERSION` to X.Y.Z and push to `main` (or push tag `vX.Y.Z`).
+3. When the build is green and the tag does not exist yet, CI creates tag + release with both APKs.
 
 ## Signing
 

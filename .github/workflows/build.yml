@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-    paths-ignore: ['**.md', 'docs/**']
+    paths-ignore: ['**.md', 'docs/**', 'branding/*.py']
   pull_request:
   workflow_dispatch:
 
@@ -16,8 +16,34 @@ permissions:
   contents: write
 
 jobs:
+  # Releases: bump the VERSION file on main. When main builds green and tag
+  # v<VERSION> does not exist yet, the release job creates it with both APKs.
+  meta:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          file_v=$(tr -d ' \n' < VERSION)
+          release=false
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF#refs/tags/v}"
+          elif [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]] && \
+               ! git ls-remote --exit-code --tags origin "refs/tags/v$file_v" >/dev/null; then
+            v="$file_v"; release=true
+          else
+            v="0.0.${GITHUB_RUN_NUMBER}-$(git rev-parse --short HEAD)"
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "version $v (release: $release)"
+
   apk:
     name: apk (${{ matrix.arch }})
+    needs: meta
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
@@ -48,12 +74,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Version
-        id: ver
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.0.${GITHUB_RUN_NUMBER}-$(git rev-parse --short HEAD)"; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
       - name: Android SDK / NDK
         run: |
           source config/versions.env
@@ -68,7 +88,7 @@ jobs:
 
       - name: Prepare (slim + brand + bundle PM4K)
         env:
-          PM4KTV_VERSION: ${{ steps.ver.outputs.version }}
+          PM4KTV_VERSION: ${{ needs.meta.outputs.version }}
         run: python3 scripts/prepare.py --kodi "$SRC/kodi" --pm4k "$SRC/pm4k" --modules "$SRC/repo-scripts"
 
       - name: Depends cache key
@@ -139,7 +159,7 @@ jobs:
 
       - name: Build Kodi + APK
         env:
-          PM4KTV_VERSION: ${{ steps.ver.outputs.version }}
+          PM4KTV_VERSION: ${{ needs.meta.outputs.version }}
         run: scripts/build.sh ${{ matrix.arch }} kodi
 
       - name: APK size report
@@ -164,8 +184,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: apk
+    if: startsWith(github.ref, 'refs/tags/v') || needs.meta.outputs.release == 'true'
+    needs: [meta, apk]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -176,7 +196,11 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
-          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          tag="v$VERSION"
+          notes="docs/releases/$tag.md"
           [ -f "$notes" ] || notes=/dev/null
-          gh release create "$GITHUB_REF_NAME" dist/*.apk --title "PM4K-TV ${GITHUB_REF_NAME#v}" --notes-file "$notes"
+          ls -la dist
+          gh release create "$tag" dist/*.apk --target "$GITHUB_SHA" \
+            --title "PM4K TV $VERSION" --notes-file "$notes"
