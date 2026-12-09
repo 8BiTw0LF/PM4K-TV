@@ -166,6 +166,18 @@ jobs:
           PM4KTV_VERSION: ${{ needs.meta.outputs.version }}
         run: scripts/build.sh ${{ matrix.arch }} kodi
 
+      - name: Check the app's entry points are exported
+        run: |
+          # 0.1.1 shipped with these hidden and crashed at start. Never again.
+          source config/versions.env
+          nm="$ANDROID_SDK_ROOT/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          tmp=$(mktemp -d); unzip -q -o out/*.apk 'lib/*/libpm4ktv.so' -d "$tmp"
+          syms=$("$nm" -D --defined-only "$tmp"/lib/*/libpm4ktv.so)
+          for s in JNI_OnLoad ANativeActivity_onCreate; do
+            echo "$syms" | grep -qw "$s" || { echo "::error::$s is not exported from libpm4ktv.so"; exit 1; }
+          done
+          echo "exported symbols: $(echo "$syms" | wc -l)"
+
       - name: APK size report
         run: |
           apk=$(ls out/*.apk)
