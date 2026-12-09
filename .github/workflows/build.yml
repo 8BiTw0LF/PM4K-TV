@@ -106,9 +106,13 @@ jobs:
             work/depends
             work/tarballs
           key: ${{ steps.key.outputs.key }}
+          # Same depends as the current key, cached before EXTRA_LDFLAGS was
+          # dropped from the key (0.1.1). Remove once the new key is cached.
+          restore-keys: |
+            depends-v2-release-${{ matrix.arch }}-7b4ebe2e80a999a9
 
       - name: Build depends
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-matched-key == ''
         run: scripts/build.sh ${{ matrix.arch }} depends
 
       - name: Save depends
