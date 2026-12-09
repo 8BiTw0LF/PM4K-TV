@@ -29,6 +29,11 @@ REMOVED_SETTINGS = [
 ]
 
 
+# Lift (percent of screen height) that puts subtitles just above PM4K's OSD,
+# whose panel starts at y=752 of 1080.
+SUBTITLE_LIFT = 27
+
+
 def _replace_once(text, old, new, where):
     n = text.count(old)
     if n != 1:
@@ -166,13 +171,31 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
         return t
     edit('lib/windows/home.py', home)
 
+    # Subtitles rise above the player OSD while it is shown and drop back when
+    # it hides (PM4KTVSubtitleLift builtin, patches/0001-subtitle-lift-above-osd).
+    def seekdialog(t, w):
+        t = _replace_once(t, "    def showOSD(self, focusButton=True):\n"
+                             "        self.setProperty('show.OSD', '1')\n",
+                          "    def showOSD(self, focusButton=True):\n"
+                          "        self.setProperty('show.OSD', '1')\n"
+                          "        xbmc.executebuiltin('PM4KTVSubtitleLift(%d)')  # PM4K TV\n" % SUBTITLE_LIFT, w)
+        t = _replace_once(t, "        self.setProperty('show.OSD', '')\n        if closing:\n",
+                          "        self.setProperty('show.OSD', '')\n"
+                          "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n"
+                          "        if closing:\n", w)
+        t = _replace_once(t, "    def doClose(self, delete=False, **kw):\n"
+                             "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n",
+                          "    def doClose(self, delete=False, **kw):\n"
+                          "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n"
+                          "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n", w)
+        return t
+    edit('lib/windows/seekdialog.py', seekdialog)
+
     # IMDb score on posters: every list item whose Plex source has an IMDb
     # rating gets ListItem.Property(pm4ktv.imdb) (shown by theme.imdb_badges).
     def kodigui(t, w):
         t = _replace_once(t, "class ManagedListItem(object):\n",
                           "def _pm4ktv_imdb(mli, ds):\n"
-                          "    if ds is None:\n"
-                          "        return\n"
                           "    try:\n"
                           "        for val, img in (('rating', 'ratingImage'), ('audienceRating', 'audienceRatingImage')):\n"
                           "            if str(getattr(ds, img, '') or '').startswith('imdb://'):\n"
@@ -181,9 +204,25 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "                if v:\n"
                           "                    mli.setProperty('pm4ktv.imdb', '{:.1f}'.format(v))\n"
                           "                    return\n"
+                          "        if mli.properties.get('pm4ktv.imdb'):\n"
+                          "            mli.setProperty('pm4ktv.imdb', '')\n"
                           "    except Exception:\n"
                           "        pass\n\n\n"
                           "class ManagedListItem(object):\n", w)
+        # Library views fill their (placeholder) items later by assigning
+        # mli.dataSource, so make that assignment update the badge as well.
+        t = _replace_once(t, "    __slots__ = (\"_listItem\", \"dataSource\", \"properties\",",
+                          "    __slots__ = (\"_listItem\", \"_dataSource\", \"properties\",", w)
+        t = _replace_once(t, "    def __nonzero__(self):\n        return self._valid\n",
+                          "    def __nonzero__(self):\n        return self._valid\n\n"
+                          "    @property\n"
+                          "    def dataSource(self):\n"
+                          "        return self._dataSource\n\n"
+                          "    @dataSource.setter\n"
+                          "    def dataSource(self, value):\n"
+                          "        self._dataSource = value\n"
+                          "        if getattr(self, '_valid', False):\n"
+                          "            _pm4ktv_imdb(self, value)\n", w)
         t = _replace_once(t, "        if properties:\n"
                              "            for k, v in properties.items():\n"
                              "                self.setProperty(k, v)\n\n"

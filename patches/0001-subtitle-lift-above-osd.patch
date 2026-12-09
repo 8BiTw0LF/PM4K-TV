@@ -1,0 +1,117 @@
+diff --git a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp
+index dfd4b31..d654303 100644
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp
+@@ -23,6 +23,8 @@
+ #include "windowing/GraphicContext.h"
+ 
+ #include <algorithm>
++#include <chrono>
++#include <cmath>
+ #include <mutex>
+ #include <utility>
+ 
+@@ -138,10 +140,34 @@ void CRenderer::ReleaseUnused()
+   }
+ }
+ 
++namespace
++{
++std::atomic<float> g_pm4ktvLiftTarget{0.0f};
++} // namespace
++
++void SetPM4KTVSubtitleLift(float fraction)
++{
++  g_pm4ktvLiftTarget = std::max(0.0f, std::min(0.5f, fraction));
++}
++
+ void CRenderer::Render(int idx)
+ {
+   std::unique_lock<CCriticalSection> lock(m_section);
+ 
++  {
++    // PM4K TV: ease towards the requested lift (roughly 250 ms)
++    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
++                            std::chrono::steady_clock::now().time_since_epoch())
++                            .count();
++    const float target = g_pm4ktvLiftTarget;
++    const float dt = m_pm4ktvLiftTime ? static_cast<float>(now - m_pm4ktvLiftTime) : 1000.0f;
++    m_pm4ktvLiftTime = now;
++    const float k = std::min(1.0f, dt / 80.0f);
++    m_pm4ktvLift += (target - m_pm4ktvLift) * k;
++    if (std::fabs(target - m_pm4ktvLift) < 0.001f)
++      m_pm4ktvLift = target;
++  }
++
+   std::vector<SElement>& list = m_buffers[idx];
+   for(std::vector<SElement>::iterator it = list.begin(); it != list.end(); ++it)
+   {
+@@ -242,6 +268,7 @@ void CRenderer::Render(COverlay* o)
+   }
+ 
+   state.x += GetStereoscopicDepth();
++  state.y -= m_pm4ktvLift * m_rv.Height(); // PM4K TV
+ 
+   o->Render(state);
+ }
+diff --git a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h
+index a669000..28ea04e 100644
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h
+@@ -32,6 +32,10 @@ class CDVDOverlayText;
+ 
+ namespace OVERLAY {
+ 
++  // PM4K TV: lift subtitles above the player OSD (fraction of the view height,
++  // eased in and out by the renderer).
++  void SetPM4KTVSubtitleLift(float fraction);
++
+   struct SRenderState
+   {
+     float x;
+@@ -92,6 +96,8 @@ namespace OVERLAY {
+   class CRenderer : public Observer
+   {
+   public:
++    float m_pm4ktvLift = 0.0f;
++    int64_t m_pm4ktvLiftTime = 0;
+     CRenderer();
+     virtual ~CRenderer();
+ 
+diff --git a/xbmc/interfaces/builtins/PlayerBuiltins.cpp b/xbmc/interfaces/builtins/PlayerBuiltins.cpp
+index 18c84ed..7f2ae96 100644
+--- a/xbmc/interfaces/builtins/PlayerBuiltins.cpp
++++ b/xbmc/interfaces/builtins/PlayerBuiltins.cpp
+@@ -19,6 +19,7 @@
+ #include "application/ApplicationComponents.h"
+ #include "application/ApplicationPlayer.h"
+ #include "application/ApplicationPowerHandling.h"
++#include "cores/VideoPlayer/VideoRenderers/OverlayRenderer.h"
+ #include "guilib/GUIComponent.h"
+ #include "guilib/GUIWindowManager.h"
+ #include "input/actions/Action.h"
+@@ -706,6 +707,16 @@ static int Seek(const std::vector<std::string>& params)
+   return 0;
+ }
+ 
++/*! \brief PM4K TV: lift subtitles above the player OSD.
++ *  \param params The parameters: lift in percent of the screen height (0 = normal).
++ */
++static int PM4KTVSubtitleLift(const std::vector<std::string>& params)
++{
++  const float pct = params.empty() ? 0.0f : static_cast<float>(atof(params[0].c_str()));
++  OVERLAY::SetPM4KTVSubtitleLift(pct / 100.0f);
++  return 0;
++}
++
+ static int SubtitleShiftUp(const std::vector<std::string>& params)
+ {
+   CAction action{ACTION_SUBTITLE_VSHIFT_UP};
+@@ -868,6 +879,7 @@ CBuiltins::CommandMap CPlayerBuiltins::GetOperations() const
+            {"queuemedia",          {"Queue the specified media in video or music playlist", 1, QueueMedia}},
+            {"playwith",            {"Play the selected item with the specified core", 1, PlayWith}},
+            {"seek",                {"Performs a seek in seconds on the current playing media file", 1, Seek}},
++           {"pm4ktvsubtitlelift", {"PM4K TV: lift subtitles above the OSD", 0, PM4KTVSubtitleLift}},
+            {"subtitleshiftup",     {"Shift up the subtitle position", 0, SubtitleShiftUp}},
+            {"subtitleshiftdown",   {"Shift down the subtitle position", 0, SubtitleShiftDown}},
+          };
