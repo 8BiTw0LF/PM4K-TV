@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import kiosk_ui  # noqa: E402
+import pm4k_patches  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, 'config')
@@ -225,6 +226,11 @@ def bundle_addons(kodi, pm4k, modules):
     dst = os.path.join(kodi, 'addons', 'script.plexmod')
     shutil.copytree(pm4k, dst, ignore=shutil.ignore_patterns('.git', '.github', '*.pyc', '__pycache__'))
     bundled.append('script.plexmod')
+    step('addons: PM4K TV changes to PM4K (scripts/pm4k_patches.py)')
+    try:
+        pm4k_patches.apply(dst)
+    except pm4k_patches.PatchError as e:
+        die('PM4K patch: {}'.format(e))
 
     for mod in PYTHON_MODULES:
         src = os.path.join(modules, mod)

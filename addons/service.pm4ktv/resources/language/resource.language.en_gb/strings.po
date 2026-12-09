@@ -13,7 +13,7 @@ msgid "Check for PM4K TV updates automatically"
 msgstr ""
 
 msgctxt "#32002"
-msgid "Checks once a day for a new version of the app. PM4K itself is updated by PM4K."
+msgid "Checks for a new version of the app (PM4K included) at start and once a day."
 msgstr ""
 
 msgctxt "#32003"

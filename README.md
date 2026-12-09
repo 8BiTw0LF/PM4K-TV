@@ -95,9 +95,9 @@ is compiled out or removed so the app also runs well on old boxes and TVs:
 
 ## Updates
 
-* **PM4K** updates itself through its own stable channel, no new APK needed.
-* **The app** (Kodi core, decoders, Dolby Vision handling) checks this repository's
-  releases once a day, downloads only the APK for your device's architecture and
+* **One updater for everything.** New PM4K stable versions and Kodi fixes come as
+  PM4K TV releases. The app checks this repository's releases shortly after start
+  and then once a day, downloads only the APK for your device's architecture and
   opens Android's installer. Nothing happens during playback.
   The first time, Android asks you to allow PM4K TV to install apps.
 

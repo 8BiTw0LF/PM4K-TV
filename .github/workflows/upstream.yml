@@ -51,18 +51,27 @@ jobs:
           echo "kodi=$kodi" >> "$GITHUB_OUTPUT"
           echo "PM4K: ${pm4k:-unchanged}; Kodi: ${kodi:-unchanged}"
 
-      # PM4K updates itself on devices through its own updater, so a new PM4K
-      # version is NOT a reason to ship a new APK. We only refresh the copy that
-      # is bundled for new installs; it goes out with the next real release.
-      - name: PM4K only -> refresh bundled copy on main
+      # PM4K is patched by PM4K TV (scripts/pm4k_patches.py) and its own updater
+      # is off, so a new PM4K stable version reaches devices as a PM4K TV release:
+      # bump the patch version and build main; CI releases it when the build
+      # (including the patches) is green.
+      - name: PM4K only -> new PM4K TV release
         if: steps.check.outputs.pm4k != '' && steps.check.outputs.kodi == ''
         env:
+          GH_TOKEN: ${{ github.token }}
           MSG: ${{ steps.check.outputs.pm4k }}
         run: |
           git config user.name "pm4k-tv bot"
           git config user.email "pm4k-tv-bot@users.noreply.github.com"
-          git commit -am "Bundle $MSG (no app release: PM4K updates itself)"
+          v=$(cat VERSION); IFS=. read -r ma mi pa <<< "$v"; nv="$ma.$mi.$((pa+1))"
+          echo "$nv" > VERSION
+          mkdir -p docs/releases
+          printf -- '- Updated %s\n' "$MSG" > "docs/releases/v$nv.md"
+          git add -A
+          git commit -m "Release $nv: $MSG"
           git push origin HEAD:main
+          # Pushes made with the workflow token don't start workflows; start the build.
+          gh workflow run build.yml --ref main
 
       # A Kodi update changes the app itself (player, decoders, Android fixes):
       # build it on a branch and open a PR. Merging + tagging ships it to devices.

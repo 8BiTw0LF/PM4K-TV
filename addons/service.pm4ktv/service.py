@@ -8,8 +8,8 @@ PM4K-TV background service.
    and when a newer PM4K-TV release exists, downloads only the APK for this
    device's architecture and opens Android's installer.
 
-PM4K itself is not updated here: PM4K's built-in updater handles it, so a new
-APK is only published when the app itself (Kodi core, player, settings) changes.
+PM4K's own updater is switched off (PM4K TV patches PM4K); new PM4K versions
+come as PM4K TV releases through this updater.
 """
 import hashlib
 import json

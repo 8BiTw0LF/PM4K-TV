@@ -1,0 +1,152 @@
+"""
+PM4K TV's changes to the bundled PM4K, applied by prepare.py.
+
+In PM4K TV, PM4K is the whole app: it never starts "from Kodi", there are no
+Kodi menus to go back to, no network shares and no Kodi subtitle add-ons, and
+the app (PM4K included) is updated by PM4K TV's own updater. Settings and menu
+entries that only make sense inside a full Kodi are removed.
+
+Every edit checks that what it changes is there exactly once, so a PM4K update
+that moves something fails the build instead of silently doing nothing.
+"""
+import os
+import re
+
+
+class PatchError(Exception):
+    pass
+
+
+# Settings removed from PM4K's settings window (by id).
+REMOVED_SETTINGS = [
+    'kiosk.mode',               # "Start Plex On Kodi Startup": the app always starts in PM4K
+    'kiosk.delay',              # delay for the above
+    'ensure_lastused',          # position in Kodi's add-on list
+    'exit_default_is_quit',     # Exit vs Quit Kodi: leaving PM4K always closes the app
+    'path_mapping',             # direct play from SMB/NFS shares: compiled out of PM4K TV
+    'onss_library_back_home',   # CoreELEC screensaver workaround
+    'subtitle_download_fallback',  # Kodi subtitle add-ons: none in PM4K TV
+]
+
+
+def _replace_once(text, old, new, where):
+    n = text.count(old)
+    if n != 1:
+        raise PatchError('{}: expected 1 match, found {}: {!r}'.format(where, n, old[:70]))
+    return text.replace(old, new)
+
+
+def _remove_setting(text, setting_id, where):
+    """Remove one `XxxSetting('id', ...)...,` element (with chained calls such
+    as .description(...) and a trailing `if ... else None`) from a tuple."""
+    m = list(re.finditer(r"\b\w*Setting\(\s*'{}'".format(re.escape(setting_id)), text))
+    if len(m) != 1:
+        raise PatchError('{}: setting {} found {} times'.format(where, setting_id, len(m)))
+    start = m[0].start()
+    # Walk forward over the balanced expression up to the comma that ends the element.
+    depth, i, quote = 0, start, None
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == '\\':
+                i += 2
+                continue
+            if c == quote:
+                quote = None
+        elif c in '\'"':
+            quote = c
+        elif c in '([{':
+            depth += 1
+        elif c in ')]}':
+            if depth == 0:
+                break  # end of the enclosing tuple: element without trailing comma
+            depth -= 1
+        elif c == ',' and depth == 0:
+            i += 1
+            break
+        i += 1
+    else:
+        raise PatchError('{}: unbalanced expression for {}'.format(where, setting_id))
+    # Remove the element and the whitespace before it on its line.
+    line_start = text.rfind('\n', 0, start) + 1
+    if text[line_start:start].strip() == '':
+        start = line_start
+        end = i
+        if end < len(text) and text[end] == '\n':
+            end += 1
+        else:
+            # keep following text on its own line
+            while end < len(text) and text[end] in ' \t':
+                end += 1
+            if end < len(text) and text[end] == '\n':
+                end += 1
+    else:
+        end = i
+    return text[:start] + text[end:]
+
+
+def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/resources/build.json'):
+    def edit(rel, fn):
+        path = os.path.join(pm4k_dir, rel)
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        text = fn(text, rel)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+
+    # PM4K's own updater and its settings are off: PM4K TV ships PM4K updates
+    # itself. PM4K already hides all of that when it was installed "from a Kodi
+    # repository", so use that switch.
+    edit('lib/kodi_util.py', lambda t, w: _replace_once(
+        t, 'FROM_KODI_REPOSITORY = ADDON.getAddonInfo(\'name\') == "PM4K for Plex"',
+        'FROM_KODI_REPOSITORY = True  # PM4K TV: updates come with the app', w))
+
+    def settings(t, w):
+        for sid in REMOVED_SETTINGS:
+            t = _remove_setting(t, sid, w)
+        # Subtitle downloads: Plex only (no Kodi subtitle add-ons).
+        t = _replace_once(t, "                        ('ask', T(33694, 'Ask')),\n"
+                             "                        ('plex', 'Plex'),\n"
+                             "                        ('kodi', 'Kodi'),\n",
+                          "                        ('plex', 'Plex'),\n", w)
+        # Sleep event: an Android TV app can't reboot, power off or suspend the device.
+        t = _replace_once(t, "                     ('quit', T(32704, 'Quit Kodi')), ('reboot', T(32426, 'Reboot')),\n"
+                             "                     ('shutdown', T(32423, 'Shutdown')),\n"
+                             "                     ('hibernate', T(32425, 'Hibernate')), ('suspend', T(32424, 'Suspend')),\n"
+                             "                     ('cecstandby', T(32705, 'CEC Standby')), ('logoff', T(32421, 'Sign Out')))\n",
+                          "                     ('logoff', T(32421, 'Sign Out')))\n", w)
+        # Labels that talk about Kodi as if the user were in Kodi.
+        t = _replace_once(t, "T(33613, 'Kodi Buffer Size (MB)')", "'Buffer Size (MB)'", w)
+        t = _replace_once(t, "T(32922, 'Kodi Cache Readfactor')", "'Cache Read Factor'", w)
+        t = _replace_once(t, "T(32955, 'Use Kodi keyboard for searching')", "'Use the full-screen keyboard for searching'", w)
+        # About: PM4K TV's version instead of Kodi's.
+        t = _replace_once(t, "InfoSetting('kodi_version', T(32055, 'Kodi Version'), xbmc.getInfoLabel('System.BuildVersion')),",
+                          "InfoSetting('kodi_version', 'PM4K TV Version', _pm4ktv_version()),", w)
+        t = _replace_once(t, "class Settings(object):\n",
+                          "def _pm4ktv_version():\n"
+                          "    try:\n"
+                          "        import json\n"
+                          "        with open(util.translatePath({!r})) as f:\n"
+                          "            return json.load(f).get('version', '?')\n"
+                          "    except Exception:\n"
+                          "        return '?'\n\n\n"
+                          "class Settings(object):\n".format(version_file_hint), w)
+        return t
+    edit('lib/windows/settings.py', settings)
+
+    def home(t, w):
+        # User menu: no "Minimize" (it would show Kodi's Home, which closes the app).
+        t = _replace_once(t, "        items.append(kodigui.ManagedListItem(T(32924, 'Minimize'), data_source='minimize'))\n",
+                          '', w)
+        # Exit dialog: Exit or Cancel. No "Quit Kodi" toggle, no Minimize.
+        t = _replace_once(t, "            modifier == \"exit\" and lBtnExit or lBtnQuit,\n"
+                             "            T(32924, 'Minimize'),\n"
+                             "            T(32337, 'Cancel'),\n"
+                             "            action_callback=actionCallback\n",
+                          "            lBtnExit,\n"
+                          "            None,\n"
+                          "            T(32337, 'Cancel'),\n", w)
+        t = _replace_once(t, "        modifier = util.getSetting('exit_default_is_quit') and \"quit\" or \"exit\"\n",
+                          "        modifier = \"exit\"\n", w)
+        return t
+    edit('lib/windows/home.py', home)
