@@ -61,7 +61,8 @@ BUILD = load_build_info()
 # quits instead of showing Kodi Home.
 
 KIOSK_GRACE = 3          # seconds PM4K may be gone (it restarts itself after a self-update)
-KIOSK_START_TIMEOUT = 45 # seconds to wait for PM4K's first start
+KIOSK_START_TIMEOUT = 45
+EXIT_TIMEOUT = 6         # seconds PM4K may take to shut down after Exit # seconds to wait for PM4K's first start
 
 
 def pm4k_active():
@@ -77,8 +78,19 @@ class KioskGuard(object):
         self.gone_since = None
         self.started_at = time.time()
         self.relaunched = False
+        self.exiting_since = None
 
     def tick(self):
+        # The user chose Exit in PM4K: PM4K already sent the app to the Android
+        # home screen; give it a moment to shut down cleanly, then quit.
+        if xbmc.getInfoLabel('Window(Home).Property(pm4ktv.exiting)'):
+            if self.exiting_since is None:
+                self.exiting_since = time.time()
+            elif time.time() - self.exiting_since > EXIT_TIMEOUT and self.gone_since != float('inf'):
+                log('PM4K still shutting down after exit, quitting the app')
+                self.gone_since = float('inf')
+                xbmc.executebuiltin('Quit')
+                return
         if pm4k_active():
             self.seen_running = True
             self.gone_since = None

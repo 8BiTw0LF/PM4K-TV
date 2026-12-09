@@ -146,6 +146,21 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "            lBtnExit,\n"
                           "            None,\n"
                           "            T(32337, 'Cancel'),\n", w)
+        # Exit: go to the Android home screen at once and let PM4K shut down in
+        # the background (it shows a busy screen meanwhile). service.pm4ktv
+        # quits the app when PM4K is done, or after a few seconds at the latest.
+        exiting = ("xbmc.executebuiltin('SetProperty(pm4ktv.exiting,1,home)'); "
+                   "xbmc.executebuiltin('Minimize')  # PM4K TV\n")
+        t = _replace_once(t, "                        elif ex.button == 0:\n"
+                             "                            self._shuttingDown = True\n",
+                          "                        elif ex.button == 0:\n"
+                          "                            " + exiting +
+                          "                            self._shuttingDown = True\n", w)
+        t = _replace_once(t, "        elif option == 'exit':\n"
+                             "            self._shuttingDown = True\n",
+                          "        elif option == 'exit':\n"
+                          "            " + exiting +
+                          "            self._shuttingDown = True\n", w)
         t = _replace_once(t, "        modifier = util.getSetting('exit_default_is_quit') and \"quit\" or \"exit\"\n",
                           "        modifier = \"exit\"\n", w)
         return t
