@@ -1,5 +1,5 @@
 diff --git a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp
-index dfd4b31..d654303 100644
+index dfd4b31..79877b5 100644
 --- a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp
 +++ b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.cpp
 @@ -23,6 +23,8 @@
@@ -11,21 +11,7 @@ index dfd4b31..d654303 100644
  #include <mutex>
  #include <utility>
  
-@@ -138,10 +140,34 @@ void CRenderer::ReleaseUnused()
-   }
- }
- 
-+namespace
-+{
-+std::atomic<float> g_pm4ktvLiftTarget{0.0f};
-+} // namespace
-+
-+void SetPM4KTVSubtitleLift(float fraction)
-+{
-+  g_pm4ktvLiftTarget = std::max(0.0f, std::min(0.5f, fraction));
-+}
-+
- void CRenderer::Render(int idx)
+@@ -142,6 +144,20 @@ void CRenderer::Render(int idx)
  {
    std::unique_lock<CCriticalSection> lock(m_section);
  
@@ -34,7 +20,7 @@ index dfd4b31..d654303 100644
 +    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
 +                            std::chrono::steady_clock::now().time_since_epoch())
 +                            .count();
-+    const float target = g_pm4ktvLiftTarget;
++    const float target = PM4KTVSubtitleLiftTarget();
 +    const float dt = m_pm4ktvLiftTime ? static_cast<float>(now - m_pm4ktvLiftTime) : 1000.0f;
 +    m_pm4ktvLiftTime = now;
 +    const float k = std::min(1.0f, dt / 80.0f);
@@ -46,7 +32,7 @@ index dfd4b31..d654303 100644
    std::vector<SElement>& list = m_buffers[idx];
    for(std::vector<SElement>::iterator it = list.begin(); it != list.end(); ++it)
    {
-@@ -242,6 +268,7 @@ void CRenderer::Render(COverlay* o)
+@@ -242,6 +258,7 @@ void CRenderer::Render(COverlay* o)
    }
  
    state.x += GetStereoscopicDepth();
@@ -55,21 +41,30 @@ index dfd4b31..d654303 100644
    o->Render(state);
  }
 diff --git a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h
-index a669000..28ea04e 100644
+index a669000..99309f9 100644
 --- a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h
 +++ b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRenderer.h
-@@ -32,6 +32,10 @@ class CDVDOverlayText;
+@@ -32,6 +32,19 @@ class CDVDOverlayText;
  
  namespace OVERLAY {
  
 +  // PM4K TV: lift subtitles above the player OSD (fraction of the view height,
 +  // eased in and out by the renderer).
-+  void SetPM4KTVSubtitleLift(float fraction);
++  // Header-only so callers in other static libraries need no link dependency.
++  inline std::atomic<float>& PM4KTVSubtitleLiftTarget()
++  {
++    static std::atomic<float> target{0.0f};
++    return target;
++  }
++  inline void SetPM4KTVSubtitleLift(float fraction)
++  {
++    PM4KTVSubtitleLiftTarget() = fraction < 0.0f ? 0.0f : (fraction > 0.5f ? 0.5f : fraction);
++  }
 +
    struct SRenderState
    {
      float x;
-@@ -92,6 +96,8 @@ namespace OVERLAY {
+@@ -92,6 +105,8 @@ namespace OVERLAY {
    class CRenderer : public Observer
    {
    public:
