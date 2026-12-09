@@ -204,3 +204,7 @@ jobs:
           ls -la dist
           gh release create "$tag" dist/*.apk --target "$GITHUB_SHA" \
             --title "PM4K TV $VERSION" --notes-file "$notes"
+
+  downloads:
+    needs: release
+    uses: ./.github/workflows/downloads.yml
