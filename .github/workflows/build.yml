@@ -67,7 +67,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq autoconf automake autopoint bison build-essential curl flex gawk \
             gettext gperf lib32stdc++6 lib32z1 lib32z1-dev libcurl4-openssl-dev libtool nasm \
-            ninja-build pkg-config unzip zip zlib1g-dev
+            ninja-build pkg-config python3-pil unzip zip zlib1g-dev
+          pip3 install --break-system-packages -q imagequant || echo 'imagequant not available: full-colour backgrounds'
 
       - uses: actions/setup-java@v4
         with:

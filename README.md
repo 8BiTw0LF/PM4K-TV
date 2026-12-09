@@ -64,6 +64,12 @@ touch an existing Kodi installation.
 The app opens straight into PM4K; Kodi's own menus are never shown. Leaving PM4K
 closes the app.
 
+## Look
+
+PM4K TV has its own theme, in the colours of its icon: deep purple and orange
+throughout PM4K and the dialogs it uses, rounded posters and cards, and a purple
+gradient where there is no artwork ([`scripts/theme.py`](scripts/theme.py)).
+
 ## Lightweight by design
 
 PM4K only needs Kodi's player, audio engine, Python and HTTP stack. Everything else
