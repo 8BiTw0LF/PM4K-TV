@@ -53,6 +53,10 @@ build_kodi() {
   echo "==> kodi ($HOST)"
   local opts
   opts="$(python3 "$ROOT/scripts/prepare.py" --cmake-options)"
+  # Linker flags don't change the (static) depends, so the depends cache ignores
+  # them; make sure a cached toolchain doesn't carry old ones into the Kodi link.
+  find "$PREFIX" "$KODI/tools/depends" -maxdepth 3 \( -name 'Toolchain*.cmake' -o -name 'Makefile.include' \) \
+    -exec sed -i 's/ -Wl,--exclude-libs,ALL//g' {} + 2>/dev/null || true
   # Re-run configure if depends came from cache (it writes Makefile.include).
   if [ ! -f "$KODI/tools/depends/Makefile.include" ]; then
     cd "$KODI/tools/depends"

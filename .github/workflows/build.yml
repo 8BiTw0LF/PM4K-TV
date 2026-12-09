@@ -95,7 +95,7 @@ jobs:
         id: key
         run: |
           source config/versions.env
-          h=$(printf '%s\n' "$KODI_REF" "$ANDROID_NDK_VERSION" "$(cat config/depends-exclude.txt config/depends-flags.env)" | sha256sum | cut -c1-16)
+          h=$(printf '%s\n' "$KODI_REF" "$ANDROID_NDK_VERSION" "$(cat config/depends-exclude.txt; grep -v '^EXTRA_LDFLAGS=' config/depends-flags.env)" | sha256sum | cut -c1-16)
           echo "key=depends-v2-release-${{ matrix.arch }}-$h" >> "$GITHUB_OUTPUT"
 
       - name: Restore depends

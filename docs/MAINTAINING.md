@@ -43,7 +43,7 @@ There are two update paths on a device, and each only carries what it owns:
 * **New Kodi 21.x tag:** pushes `upstream-bump`, builds it and opens a PR. Merge when
   green and tried on a device, then tag a release.
 
-The in-app updater checks `releases/latest` at start (after 90 s) and then daily,
+The in-app updater checks `releases/latest` at start (8 s after start) and then daily,
 never during playback, downloads only the APK for the running ABI, verifies size and
 SHA-256, and opens Android's installer. The user confirms the install (Android
 requires that for sideloaded apps). Declined versions are not offered again;

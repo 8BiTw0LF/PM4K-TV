@@ -30,7 +30,7 @@ ADDON_PATH = xbmcvfs.translatePath(ADDON.getAddonInfo('path'))
 PROFILE = xbmcvfs.translatePath(ADDON.getAddonInfo('profile'))
 
 CHECK_INTERVAL = 24 * 3600
-START_DELAY = 90
+START_DELAY = 8
 APK_MIME = 'application/vnd.android.package-archive'
 FLAG_GRANT_READ_URI_PERMISSION = 0x00000001
 FLAG_ACTIVITY_NEW_TASK = 0x10000000
