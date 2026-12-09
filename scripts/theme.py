@@ -288,13 +288,12 @@ def rounded_panels(pm4k):
         raise RuntimeError('theme: only {} rounded panels found'.format(total))
 
 
-IMDB_YELLOW = 'FFF5C518'
 
 
 def imdb_badges(pm4k):
-    """IMDb score in the bottom-left corner of every poster that has one.
-    kodigui.ManagedListItem sets ListItem.Property(pm4ktv.imdb) from the Plex
-    item's rating when its source is IMDb (see pm4k_patches)."""
+    """One score in the bottom-left corner of every poster (IMDb, else Rotten
+    Tomatoes, TMDb, TVDb...). kodigui.ManagedListItem sets
+    ListItem.Property(pm4ktv.score) to the finished badge text (pm4k_patches)."""
     tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates')
     posval = re.compile(r'<(posx|posy)>\s*([^<]+?)\s*</(?:posx|posy)>')
     total = 0
@@ -320,16 +319,15 @@ def imdb_badges(pm4k):
             hb = '{{{{ vscale({}) }}}}'.format(bh) if hv else str(int(bh))
             badge = (
                 '\n<control type="group">'
-                '<visible>!String.IsEmpty(ListItem.Property(pm4ktv.imdb))</visible>'
+                '<visible>!String.IsEmpty(ListItem.Property(pm4ktv.score))</visible>'
                 '<posx>{px}</posx><posy>{py}</posy>'
                 '<control type="image"><posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
                 '<texture colordiffuse="D90C0420" border="8">script.plex/white-square-rounded.png</texture></control>'
                 '<control type="label"><posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
                 '<font>font10</font><align>center</align><aligny>center</aligny><textcolor>FFFFFFFF</textcolor>'
-                '<label>[COLOR {yellow}][B]IMDb[/B][/COLOR] $INFO[ListItem.Property(pm4ktv.imdb)]</label></control>'
+                '<label>$INFO[ListItem.Property(pm4ktv.score)]</label></control>'
                 '</control>'
-            ).format(px=pos.get('posx', '0'), py=pos.get('posy', '0'), m=int(margin), y=ytxt, bw=bw, bh=hb,
-                     yellow=IMDB_YELLOW)
+            ).format(px=pos.get('posx', '0'), py=pos.get('posy', '0'), m=int(margin), y=ytxt, bw=bw, bh=hb)
             total += 1
             return block + badge
 

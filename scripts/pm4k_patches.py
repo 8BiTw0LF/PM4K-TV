@@ -34,6 +34,45 @@ REMOVED_SETTINGS = [
 SUBTITLE_LIFT = 27
 
 
+# Injected into PM4K's kodigui.py (see apply()).
+SCORE_HELPER = """def _pm4ktv_score_text(ds):
+    found = []
+    for val, img in (('rating', 'ratingImage'), ('audienceRating', 'audienceRatingImage')):
+        try:
+            v = getattr(ds, val, None)
+            v = v.asFloat() if hasattr(v, 'asFloat') else float(v or 0)
+        except Exception:
+            v = 0
+        if not v or v <= 0:
+            continue
+        src = str(getattr(ds, img, '') or '').lower()
+        if src.startswith('imdb://'):
+            found.append((0, '[COLOR FFF5C518][B]IMDb[/B][/COLOR] {:.1f}'.format(v)))
+        elif src.startswith('rottentomatoes://'):
+            critic = 'ripe' in src or 'rotten' in src
+            pct = int(round(v * 10)) if v <= 10 else int(round(v))
+            found.append((1 if critic else 2, '[COLOR FFFA320A][B]RT[/B][/COLOR] {}%'.format(pct)))
+        elif src.startswith('themoviedb://') or src.startswith('tmdb://'):
+            found.append((3, '[COLOR FF01B4E4][B]TMDb[/B][/COLOR] {:.1f}'.format(v)))
+        elif src.startswith('thetvdb://') or src.startswith('tvdb://'):
+            found.append((4, '[COLOR FF6CD491][B]TVDb[/B][/COLOR] {:.1f}'.format(v)))
+        else:
+            found.append((5, '[COLOR FFFF8A1F][B]Plex[/B][/COLOR] {:.1f}'.format(v)))
+    if not found:
+        return ''
+    return sorted(found, key=lambda f: f[0])[0][1]
+
+
+def _pm4ktv_score(mli, ds):
+    try:
+        text = _pm4ktv_score_text(ds) if ds is not None else ''
+        if text or mli.properties.get('pm4ktv.score'):
+            mli.setProperty('pm4ktv.score', text)
+    except Exception:
+        pass
+"""
+
+
 def _replace_once(text, old, new, where):
     n = text.count(old)
     if n != 1:
@@ -191,24 +230,12 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
         return t
     edit('lib/windows/seekdialog.py', seekdialog)
 
-    # IMDb score on posters: every list item whose Plex source has an IMDb
-    # rating gets ListItem.Property(pm4ktv.imdb) (shown by theme.imdb_badges).
+    # One score on every poster: ListItem.Property(pm4ktv.score) holds the
+    # ready-made badge text (shown by theme.score_badges). Source priority:
+    # IMDb, Rotten Tomatoes (critics, then audience), TMDb, TVDb, then any
+    # other rating Plex has for the item.
     def kodigui(t, w):
-        t = _replace_once(t, "class ManagedListItem(object):\n",
-                          "def _pm4ktv_imdb(mli, ds):\n"
-                          "    try:\n"
-                          "        for val, img in (('rating', 'ratingImage'), ('audienceRating', 'audienceRatingImage')):\n"
-                          "            if str(getattr(ds, img, '') or '').startswith('imdb://'):\n"
-                          "                v = getattr(ds, val, None)\n"
-                          "                v = v.asFloat() if hasattr(v, 'asFloat') else float(v or 0)\n"
-                          "                if v:\n"
-                          "                    mli.setProperty('pm4ktv.imdb', '{:.1f}'.format(v))\n"
-                          "                    return\n"
-                          "        if mli.properties.get('pm4ktv.imdb'):\n"
-                          "            mli.setProperty('pm4ktv.imdb', '')\n"
-                          "    except Exception:\n"
-                          "        pass\n\n\n"
-                          "class ManagedListItem(object):\n", w)
+        t = _replace_once(t, "class ManagedListItem(object):\n", SCORE_HELPER + "\n\nclass ManagedListItem(object):\n", w)
         # Library views fill their (placeholder) items later by assigning
         # mli.dataSource, so make that assignment update the badge as well.
         t = _replace_once(t, "    __slots__ = (\"_listItem\", \"dataSource\", \"properties\",",
@@ -222,7 +249,7 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "    def dataSource(self, value):\n"
                           "        self._dataSource = value\n"
                           "        if getattr(self, '_valid', False):\n"
-                          "            _pm4ktv_imdb(self, value)\n", w)
+                          "            _pm4ktv_score(self, value)\n", w)
         t = _replace_once(t, "        if properties:\n"
                              "            for k, v in properties.items():\n"
                              "                self.setProperty(k, v)\n\n"
@@ -230,7 +257,7 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        if properties:\n"
                           "            for k, v in properties.items():\n"
                           "                self.setProperty(k, v)\n\n"
-                          "        _pm4ktv_imdb(self, data_source)\n\n"
+                          "        _pm4ktv_score(self, data_source)\n\n"
                           "    def __nonzero__(self):\n", w)
         return t
     edit('lib/windows/kodigui.py', kodigui)
