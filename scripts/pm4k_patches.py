@@ -165,3 +165,33 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        modifier = \"exit\"\n", w)
         return t
     edit('lib/windows/home.py', home)
+
+    # IMDb score on posters: every list item whose Plex source has an IMDb
+    # rating gets ListItem.Property(pm4ktv.imdb) (shown by theme.imdb_badges).
+    def kodigui(t, w):
+        t = _replace_once(t, "class ManagedListItem(object):\n",
+                          "def _pm4ktv_imdb(mli, ds):\n"
+                          "    if ds is None:\n"
+                          "        return\n"
+                          "    try:\n"
+                          "        for val, img in (('rating', 'ratingImage'), ('audienceRating', 'audienceRatingImage')):\n"
+                          "            if str(getattr(ds, img, '') or '').startswith('imdb://'):\n"
+                          "                v = getattr(ds, val, None)\n"
+                          "                v = v.asFloat() if hasattr(v, 'asFloat') else float(v or 0)\n"
+                          "                if v:\n"
+                          "                    mli.setProperty('pm4ktv.imdb', '{:.1f}'.format(v))\n"
+                          "                    return\n"
+                          "    except Exception:\n"
+                          "        pass\n\n\n"
+                          "class ManagedListItem(object):\n", w)
+        t = _replace_once(t, "        if properties:\n"
+                             "            for k, v in properties.items():\n"
+                             "                self.setProperty(k, v)\n\n"
+                             "    def __nonzero__(self):\n",
+                          "        if properties:\n"
+                          "            for k, v in properties.items():\n"
+                          "                self.setProperty(k, v)\n\n"
+                          "        _pm4ktv_imdb(self, data_source)\n\n"
+                          "    def __nonzero__(self):\n", w)
+        return t
+    edit('lib/windows/kodigui.py', kodigui)

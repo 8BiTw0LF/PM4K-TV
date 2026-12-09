@@ -143,7 +143,7 @@ def make_masks(pm4k):
 
 
 IMAGE_CONTROL = re.compile(r'<control type="image"[^>]*>.*?</control>', re.S)
-ARTWORK = re.compile(r'<texture([^>]*)>(\$INFO\[ListItem\.(?:Thumb|Art\([^)]*\)|Property\(thumb[^)]*\))\])</texture>')
+ARTWORK = re.compile(r'<texture([^>]*)>(\$INFO\[(?:(?:Container\(\d+\)\.)?ListItem\.(?:Thumb|Art\([^)]*\)|Property\(thumb[^)]*\))|Window\.Property\((?:thumb|preview)\))\])</texture>')
 SIZE = re.compile(r'<(width|height)>\s*(?:\{\{\s*vscale\()?\s*([0-9.]+)')
 
 
@@ -250,6 +250,121 @@ def _round_top_right(path):
     im.save(path, optimize=True)
 
 
+def rounded_panels(pm4k):
+    """Tiles and panels drawn with PM4K's rounded square (radius ~4 px) get a
+    rounder one that matches the artwork, e.g. the section tiles on Home.
+    Small things (buttons, pills, progress bars) keep the original."""
+    s = 4
+    size, radius = 100, RADIUS + 2
+    im = Image.new('L', (size * s, size * s), 0)
+    ImageDraw.Draw(im).rounded_rectangle([0, 0, size * s - 1, size * s - 1], radius=radius * s, fill=255)
+    im = im.resize((size, size), Image.LANCZOS)
+    Image.merge('RGBA', (Image.new('L', (size, size), 255),) * 3 + (im,)).save(
+        os.path.join(pm4k, 'resources/skins/Main/media/script.plex/pm4ktv-rounded.png'), optimize=True)
+
+    tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates')
+    total = 0
+    for path in glob.glob(os.path.join(tdir, '**/*.tpl'), recursive=True):
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+
+        def fix(m):
+            nonlocal total
+            block = m.group(0)
+            if 'border="10">script.plex/white-square-rounded.png</texture>' not in block:
+                return block
+            sizes = dict((k, float(v)) for k, v in SIZE.findall(block))
+            if min(sizes.get('width', 0), sizes.get('height', 0)) < 60:
+                return block
+            total += 1
+            return block.replace('border="10">script.plex/white-square-rounded.png</texture>',
+                                 'border="{}">script.plex/pm4ktv-rounded.png</texture>'.format(radius + 2))
+
+        new = IMAGE_CONTROL.sub(fix, text)
+        if new != text:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(new)
+    if total < 4:
+        raise RuntimeError('theme: only {} rounded panels found'.format(total))
+
+
+IMDB_YELLOW = 'FFF5C518'
+
+
+def imdb_badges(pm4k):
+    """IMDb score in the bottom-left corner of every poster that has one.
+    kodigui.ManagedListItem sets ListItem.Property(pm4ktv.imdb) from the Plex
+    item's rating when its source is IMDb (see pm4k_patches)."""
+    tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates')
+    posval = re.compile(r'<(posx|posy)>\s*([^<]+?)\s*</(?:posx|posy)>')
+    total = 0
+    for path in glob.glob(os.path.join(tdir, '**/*.tpl'), recursive=True):
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+
+        def fix(m):
+            nonlocal total
+            block = m.group(0)
+            if 'pm4ktv-round-poster.png">$INFO[ListItem.Thumb]' not in block:
+                return block
+            sizes = dict((k, float(v)) for k, v in SIZE.findall(block))
+            w, h = sizes.get('width'), sizes.get('height')
+            if not w or not h or w < 150:
+                return block
+            pos = dict(posval.findall(block))
+            scale = w / 244.0
+            bw, bh, margin = int(round(112 * scale)), round(32 * scale), round(8 * scale)
+            hv = 'vscale(' in block.split('<height>')[1].split('</height>')[0]
+            y = h - bh - margin
+            ytxt = '{{{{ vscale({}) }}}}'.format(y) if hv else str(int(y))
+            hb = '{{{{ vscale({}) }}}}'.format(bh) if hv else str(int(bh))
+            badge = (
+                '\n<control type="group">'
+                '<visible>!String.IsEmpty(ListItem.Property(pm4ktv.imdb))</visible>'
+                '<posx>{px}</posx><posy>{py}</posy>'
+                '<control type="image"><posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
+                '<texture colordiffuse="D90C0420" border="8">script.plex/white-square-rounded.png</texture></control>'
+                '<control type="label"><posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
+                '<font>font10</font><align>center</align><aligny>center</aligny><textcolor>FFFFFFFF</textcolor>'
+                '<label>[COLOR {yellow}][B]IMDb[/B][/COLOR] $INFO[ListItem.Property(pm4ktv.imdb)]</label></control>'
+                '</control>'
+            ).format(px=pos.get('posx', '0'), py=pos.get('posy', '0'), m=int(margin), y=ytxt, bw=bw, bh=hb,
+                     yellow=IMDB_YELLOW)
+            total += 1
+            return block + badge
+
+        new = IMAGE_CONTROL.sub(fix, text)
+        if new != text:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(new)
+    if total < 6:
+        raise RuntimeError('theme: only {} poster images got an IMDb badge'.format(total))
+
+
+def orange_controls(pm4k):
+    """Player and detail-screen buttons: orange icons (white + zoom when
+    focused). Player OSD text: orange."""
+    path = os.path.join(pm4k, 'lib/templating/context.py')
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    old = '"useFocusColor": False,\n                "zoomPlayButton": True,\n                "noFocusColor": "88FFFFFF"'
+    if text.count(old) != 1:
+        raise RuntimeError('theme: modern button colours not found in context.py')
+    text = text.replace(old, '"useFocusColor": False,\n                "zoomPlayButton": True,\n                "noFocusColor": "E6FF8A1F"')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+    path = os.path.join(pm4k, 'resources/skins/Main/1080i/templates/script-plex-seek_dialog.xml.tpl')
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    new = text.replace('<textcolor>FFFFFFFF</textcolor>', '<textcolor>FF{}</textcolor>'.format(ACCENT))
+    new = new.replace('<textcolor>A0FFFFFF</textcolor>', '<textcolor>D9FFB547</textcolor>')
+    if new.count('<textcolor>FF{}</textcolor>'.format(ACCENT)) < 5:
+        raise RuntimeError('theme: player OSD labels not found')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(new)
+
+
 ESTUARY_COLOURS = {
     'primary_background': 'FF2D1259',
     'secondary_background': '33FF8A1F',
@@ -309,6 +424,9 @@ def apply(kodi, pm4k):
     recolour_images(pm4k)
     make_masks(pm4k)
     round_artwork(pm4k)
+    imdb_badges(pm4k)
+    rounded_panels(pm4k)
+    orange_controls(pm4k)
     focus_ring(pm4k)
     rounded_corner_badge(pm4k)
     estuary(kodi)
