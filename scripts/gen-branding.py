@@ -62,6 +62,14 @@ def wide_svg():
             f'letter-spacing="-0.3" filter="url(#ss)">PM4K<tspan fill="url(#or)" dx="3.5">TV</tspan></text></svg>')
 
 
+def spinner_svg():
+    # Loading indicator for the startup screen: the mark's orange arc alone.
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">{DEFS}'
+            f'<circle cx="50" cy="50" r="38" fill="none" stroke="#fff" stroke-opacity="0.12" stroke-width="9"/>'
+            f'<circle cx="50" cy="50" r="38" fill="none" stroke="url(#or)" stroke-width="9" stroke-linecap="round" '
+            f'stroke-dasharray="90 149" transform="rotate(-90 50 50)"/></svg>')
+
+
 def notif_svg():
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%">{MARK_WHITE}</svg>'
 
@@ -103,6 +111,7 @@ def main():
         render(page, wide_svg(), 1920, 1080, 'media/applaunch_screen.png', transparent=False)
         render(page, wide_svg(), 1920, 1080, 'media/splash.jpg')
         render(page, wide_svg(), 320, 180, 'media/banner.png', transparent=False)
+        render(page, spinner_svg(), 96, 96, 'media/pm4ktv-spinner.png')
         for size in (16, 32, 48, 80, 120, 256):
             render(page, icon_svg(rounded=False), size, size, 'media/icon{0}x{0}.png'.format(size), transparent=False)
         browser.close()

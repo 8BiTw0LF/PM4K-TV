@@ -102,6 +102,7 @@ class KioskGuard(object):
         elif now - self.gone_since > KIOSK_GRACE:
             log('PM4K exited, closing the app instead of showing Kodi')
             self.gone_since = float('inf')
+            xbmc.executebuiltin('Minimize')  # straight back to the Android home screen
             xbmc.executebuiltin('Quit')
 
 

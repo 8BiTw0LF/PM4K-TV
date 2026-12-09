@@ -17,6 +17,9 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import kiosk_ui  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG = os.path.join(ROOT, 'config')
 
@@ -98,7 +101,7 @@ def brand(kodi):
             continue
         rel = os.path.relpath(src, overlay)
         dst = os.path.join(kodi, rel)
-        if not os.path.exists(dst):
+        if not os.path.exists(dst) and not os.path.basename(rel).startswith('pm4ktv-'):
             die('branding target does not exist in Kodi tree: ' + rel)
         shutil.copyfile(src, dst)
 
@@ -257,27 +260,25 @@ def bundle_addons(kodi, pm4k, modules):
 
 
 def kiosk_startup(kodi):
-    # Kodi always goes Startup -> Home. Estuary's Home (all of Kodi's menus) is
-    # replaced by an empty black window that launches PM4K once. If PM4K exits,
-    # service.pm4ktv closes the app, so Kodi's menus are never reachable.
-    step('kiosk: replace Kodi Home with a black window that launches PM4K')
+    step('kiosk: replace Kodi Home with the PM4K TV loading screen')
     path = os.path.join(kodi, 'addons/skin.estuary/xml/Home.xml')
     if '<defaultcontrol>9000</defaultcontrol>' not in read(path):
         die('Estuary Home.xml changed upstream')
-    write(path, '''<?xml version="1.0" encoding="UTF-8"?>
-<!-- PM4K-TV: no Kodi menus. Launch PM4K once; service.pm4ktv quits the app when PM4K exits. -->
-<window>
-	<backgroundcolor>FF000000</backgroundcolor>
-	<onload condition="String.IsEmpty(Window(Home).Property(pm4ktv.launched))">RunScript(script.plexmod,2)</onload>
-	<onload condition="String.IsEmpty(Window(Home).Property(pm4ktv.launched))">SetProperty(pm4ktv.launched,1,home)</onload>
-	<controls>
-		<control type="image">
-			<left>0</left><top>0</top><width>1920</width><height>1080</height>
-			<texture>colors/black.png</texture>
-		</control>
-	</controls>
-</window>
-''')
+    write(path, kiosk_ui.home_xml())
+
+
+def android_splash(kodi):
+    step('android: splash screen colours and texts')
+    res = os.path.join(kodi, 'tools/android/packaging/xbmc/res')
+    write(os.path.join(res, 'drawable/progresscolor.xml'), kiosk_ui.SPLASH_PROGRESS_XML)
+    for path, edits in [(os.path.join(res, 'layout/activity_splash.xml'), kiosk_ui.SPLASH_LAYOUT_EDITS),
+                        (os.path.join(kodi, 'tools/android/packaging/xbmc/src/Splash.java.in'), kiosk_ui.SPLASH_TEXT_EDITS)]:
+        text = read(path)
+        for old, new in edits:
+            if old not in text:
+                die('{}: anchor not found: {}'.format(os.path.basename(path), old.strip()[:60]))
+            text = text.replace(old, new)
+        write(path, text)
 
 
 def merge_settings(kodi):
@@ -434,6 +435,7 @@ def main():
     bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
     merge_settings(kodi)
     kiosk_startup(kodi)
+    android_splash(kodi)
     android_integration(kodi, args.version)
 
     for patch in sorted(glob.glob(os.path.join(ROOT, 'patches', '*.patch'))):
