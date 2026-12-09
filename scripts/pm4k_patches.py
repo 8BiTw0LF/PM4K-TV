@@ -35,7 +35,7 @@ SUBTITLE_LIFT = 27
 
 
 # Injected into PM4K's kodigui.py (see apply()).
-SCORE_HELPER = """def _pm4ktv_score_text(ds):
+SCORE_HELPER = """import threading\n\n\ndef _pm4ktv_score_text(ds):
     found = []
     for val, img in (('rating', 'ratingImage'), ('audienceRating', 'audienceRatingImage')):
         try:
@@ -47,27 +47,100 @@ SCORE_HELPER = """def _pm4ktv_score_text(ds):
             continue
         src = str(getattr(ds, img, '') or '').lower()
         if src.startswith('imdb://'):
-            found.append((0, '[COLOR FFF5C518][B]IMDb[/B][/COLOR] {:.1f}'.format(v)))
+            found.append((0, '[COLOR FFF5C518][B]IMDb[/B][/COLOR] {:.1f}'.format(v), ''))
         elif src.startswith('rottentomatoes://'):
-            critic = 'ripe' in src or 'rotten' in src
+            kind = src.rsplit('.', 1)[-1]
+            critic = kind in ('ripe', 'rotten', 'certified')
+            if kind not in ('ripe', 'rotten', 'certified', 'upright', 'spilled'):
+                kind = 'ripe' if v >= 6 else 'rotten'
             pct = int(round(v * 10)) if v <= 10 else int(round(v))
-            found.append((1 if critic else 2, '[COLOR FFFA320A][B]RT[/B][/COLOR] {}%'.format(pct)))
+            # tomato = critics (Tomatometer), popcorn = audience (Popcornmeter)
+            found.append((5 if critic else 1, '[B]{}%[/B]'.format(pct),
+                          'script.plex/ratings/rottentomatoes/image.rating.{}.png'.format(kind)))
         elif src.startswith('themoviedb://') or src.startswith('tmdb://'):
-            found.append((3, '[COLOR FF01B4E4][B]TMDb[/B][/COLOR] {:.1f}'.format(v)))
+            found.append((2, '[COLOR FF01B4E4][B]TMDb[/B][/COLOR] {:.1f}'.format(v), ''))
         elif src.startswith('thetvdb://') or src.startswith('tvdb://'):
-            found.append((4, '[COLOR FF6CD491][B]TVDb[/B][/COLOR] {:.1f}'.format(v)))
+            found.append((3, '[COLOR FF6CD491][B]TVDb[/B][/COLOR] {:.1f}'.format(v), ''))
         else:
-            found.append((5, '[COLOR FFFF8A1F][B]Plex[/B][/COLOR] {:.1f}'.format(v)))
+            found.append((6, '[COLOR FFFF8A1F][B]Plex[/B][/COLOR] {:.1f}'.format(v), ''))
     if not found:
-        return ''
-    return sorted(found, key=lambda f: f[0])[0][1]
+        return '', ''
+    best = sorted(found, key=lambda f: f[0])[0]
+    return best[1], best[2]
+
+
+def _pm4ktv_set(mli, score):
+    text, icon = score
+    if text or mli.properties.get('pm4ktv.score'):
+        mli.setProperty('pm4ktv.score', text)
+    if icon or mli.properties.get('pm4ktv.score_icon'):
+        mli.setProperty('pm4ktv.score_icon', icon)
+
+
+_pm4ktv_show_scores = {}
+_pm4ktv_waiting = {}
+_pm4ktv_lock = threading.Lock()
+_pm4ktv_queue = []
+_pm4ktv_worker = [None]
+
+
+def _pm4ktv_show_worker():
+    while True:
+        with _pm4ktv_lock:
+            if not _pm4ktv_queue:
+                _pm4ktv_worker[0] = None
+                return
+            key, ds = _pm4ktv_queue.pop(0)
+        try:
+            score = _pm4ktv_score_text(ds.show())
+        except Exception:
+            score = ('', '')
+        with _pm4ktv_lock:
+            _pm4ktv_show_scores[key] = score
+            waiting = _pm4ktv_waiting.pop(key, [])
+        for mli, src in waiting:
+            try:
+                if score[0] and mli.dataSource is src:
+                    _pm4ktv_set(mli, score)
+            except Exception:
+                pass
+
+
+def _pm4ktv_parent_score(mli, ds):
+    # Plex has no ratings for seasons (and some episodes): use the show's score.
+    kind = str(getattr(ds, 'type', '') or '')
+    if kind == 'season':
+        key = getattr(ds, 'parentKey', '')
+    elif kind == 'episode':
+        key = getattr(ds, 'grandparentKey', '')
+    else:
+        return
+    key = str(key or '')
+    if not key or not hasattr(ds, 'show'):
+        return
+    key = str(getattr(getattr(ds, 'server', None), 'uuid', '') or '') + key
+    with _pm4ktv_lock:
+        if key in _pm4ktv_show_scores:
+            score = _pm4ktv_show_scores[key]
+            if score[0]:
+                _pm4ktv_set(mli, score)
+            return
+        if key not in _pm4ktv_waiting:
+            _pm4ktv_waiting[key] = []
+            _pm4ktv_queue.append((key, ds))
+        _pm4ktv_waiting[key].append((mli, ds))
+        if _pm4ktv_worker[0] is None:
+            _pm4ktv_worker[0] = threading.Thread(target=_pm4ktv_show_worker, name='pm4ktv-scores')
+            _pm4ktv_worker[0].daemon = True
+            _pm4ktv_worker[0].start()
 
 
 def _pm4ktv_score(mli, ds):
     try:
-        text = _pm4ktv_score_text(ds) if ds is not None else ''
-        if text or mli.properties.get('pm4ktv.score'):
-            mli.setProperty('pm4ktv.score', text)
+        score = _pm4ktv_score_text(ds) if ds is not None else ('', '')
+        _pm4ktv_set(mli, score)
+        if not score[0] and ds is not None:
+            _pm4ktv_parent_score(mli, ds)
     except Exception:
         pass
 """
@@ -232,8 +305,8 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
 
     # One score on every poster: ListItem.Property(pm4ktv.score) holds the
     # ready-made badge text (shown by theme.score_badges). Source priority:
-    # IMDb, Rotten Tomatoes (critics, then audience), TMDb, TVDb, then any
-    # other rating Plex has for the item.
+    # IMDb, Rotten Tomatoes audience score, TMDb, TVDb, Rotten Tomatoes
+    # Tomatometer (share of positive reviews, inflated by few reviews), then any other rating Plex has for the item.
     def kodigui(t, w):
         t = _replace_once(t, "class ManagedListItem(object):\n", SCORE_HELPER + "\n\nclass ManagedListItem(object):\n", w)
         # Library views fill their (placeholder) items later by assigning

@@ -375,17 +375,32 @@ def imdb_badges(pm4k):
             y = h - bh - margin
             ytxt = '{{{{ vscale({}) }}}}'.format(y) if hv else str(int(y))
             hb = '{{{{ vscale({}) }}}}'.format(bh) if hv else str(int(bh))
+            isz = int(round(bh * 0.72))
+            iw, ix = int(round(isz * 1.3)), int(margin) + int(round(10 * scale))
+            iyv = y + (bh - isz) / 2.0
+            iy = '{{{{ vscale({}) }}}}'.format(iyv) if hv else str(int(iyv))
+            ih = '{{{{ vscale({}) }}}}'.format(isz) if hv else str(isz)
             badge = (
                 '\n<control type="group">'
                 '<visible>!String.IsEmpty(ListItem.Property(pm4ktv.score))</visible>'
                 '<posx>{px}</posx><posy>{py}</posy>'
                 '<control type="image"><posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
                 '<texture colordiffuse="D90C0420" border="8">script.plex/white-square-rounded.png</texture></control>'
-                '<control type="label"><posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
+                '<control type="label"><visible>String.IsEmpty(ListItem.Property(pm4ktv.score_icon))</visible>'
+                '<posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
+                '<font>font10</font><align>center</align><aligny>center</aligny><textcolor>FFFFFFFF</textcolor>'
+                '<label>$INFO[ListItem.Property(pm4ktv.score)]</label></control>'
+                # Rotten Tomatoes: tomato (critics) or popcorn (audience) icon + percentage
+                '<control type="image"><visible>!String.IsEmpty(ListItem.Property(pm4ktv.score_icon))</visible>'
+                '<posx>{ix}</posx><posy>{iy}</posy><width>{iw}</width><height>{ih}</height><aspectratio>keep</aspectratio>'
+                '<texture>$INFO[ListItem.Property(pm4ktv.score_icon)]</texture></control>'
+                '<control type="label"><visible>!String.IsEmpty(ListItem.Property(pm4ktv.score_icon))</visible>'
+                '<posx>{lx}</posx><posy>{y}</posy><width>{lw}</width><height>{bh}</height>'
                 '<font>font10</font><align>center</align><aligny>center</aligny><textcolor>FFFFFFFF</textcolor>'
                 '<label>$INFO[ListItem.Property(pm4ktv.score)]</label></control>'
                 '</control>'
-            ).format(px=pos.get('posx', '0'), py=pos.get('posy', '0'), m=int(margin), y=ytxt, bw=bw, bh=hb)
+            ).format(px=pos.get('posx', '0'), py=pos.get('posy', '0'), m=int(margin), y=ytxt, bw=bw, bh=hb,
+                     ix=ix, iy=iy, iw=iw, ih=ih, lx=ix + iw, lw=int(margin) + bw - (ix + iw))
             total += 1
             return block + badge
 
