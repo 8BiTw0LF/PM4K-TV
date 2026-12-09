@@ -11,10 +11,11 @@ as the only user interface.
 
 | | Downloader code | Direct link |
 |---|---|---|
-| **Most TV boxes** (64-bit) | **`2084194`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
-| **Older boxes / TVs** (32-bit) | **`3140476`** | [pm4k-tv-armeabi-v7a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk) |
+| **Google TV, Chromecast, Onn, Fire TV and most other TV boxes** (32-bit) | **`3140476`** | [pm4k-tv-armeabi-v7a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk) |
+| **Nvidia Shield and new 64-bit devices** (64-bit) | **`2084194`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
 
-Open the **Downloader** app on your TV, type the code, install. Details: [Install](#install).
+Open the **Downloader** app on your TV, type the code, install. Not sure? Use
+**3140476**: it runs on every device. Details: [Install](#install).
 
 ## What you get
 
@@ -43,8 +44,8 @@ The app opens straight into PM4K and plays through Kodi's player, which gives yo
 
 | Device | Downloader code |
 |---|---|
-| **Most TV boxes** (Shield, Chromecast with Google TV, Google TV Streamer, Onn 4K Pro, Fire TV 4K, newer TVs) | **`2084194`** |
-| **Older boxes and TVs**, or if the first one won't install | **`3140476`** |
+| **Google TV** (Chromecast with Google TV, Google TV Streamer, Onn), **Fire TV**, most Android TV boxes and TVs | **`3140476`** |
+| **Nvidia Shield** and newer devices with a 64-bit system | **`2084194`** |
 
 The codes always point to the newest release.
 
@@ -55,8 +56,9 @@ The codes always point to the newest release.
 | 64-bit (arm64-v8a) | https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk |
 | 32-bit (armeabi-v7a), runs everywhere | https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk |
 
-Many older TVs run a 32-bit Android even on a 64-bit chip. If the 64-bit APK says
-"App not installed", use the 32-bit one. PM4K TV installs next to Kodi and does not
+Almost all Google TV and Android TV devices run a 32-bit system, even on a 64-bit
+chip, and cannot install the 64-bit APK ("App not installed"). The 32-bit APK runs
+everywhere, including the Shield. PM4K TV installs next to Kodi and does not
 touch an existing Kodi installation.
 
 The app opens straight into PM4K; Kodi's own menus are never shown. Leaving PM4K
