@@ -142,32 +142,112 @@ def make_masks(pm4k):
         Image.merge('RGBA', (Image.new('L', (w, h), 255),) * 3 + (im,)).save(os.path.join(out, name), optimize=True)
 
 
-def round_hub_images(pm4k):
-    tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates/includes')
-    kinds = {'poster': 'pm4ktv-round-poster.png', 'ar16x9': 'pm4ktv-round-16x9.png', 'square': 'pm4ktv-round-square.png'}
-    done = 0
-    for kind, mask in kinds.items():
-        for layout in ('hub_itemlayout', 'hub_focusedlayout'):
-            path = os.path.join(tdir, '{}_{}.xml.tpl'.format(layout, kind))
-            if not os.path.exists(path):
-                raise RuntimeError('theme: template not found: ' + path)
-            with open(path, encoding='utf-8') as f:
-                text = f.read()
-            diffuse = 'diffuse="script.plex/masks/{}"'.format(mask)
-            new = text
-            # The artwork, its fallback and the grey placeholder behind it.
-            new = new.replace('<texture background="true">$INFO[ListItem.Thumb]</texture>',
-                              '<texture background="true" {}>$INFO[ListItem.Thumb]</texture>'.format(diffuse))
-            new = new.replace('<texture>$INFO[ListItem.Property(thumb.fallback)]</texture>',
-                              '<texture {}>$INFO[ListItem.Property(thumb.fallback)]</texture>'.format(diffuse))
+IMAGE_CONTROL = re.compile(r'<control type="image"[^>]*>.*?</control>', re.S)
+ARTWORK = re.compile(r'<texture([^>]*)>(\$INFO\[ListItem\.(?:Thumb|Art\([^)]*\)|Property\(thumb[^)]*\))\])</texture>')
+SIZE = re.compile(r'<(width|height)>\s*(?:\{\{\s*vscale\()?\s*([0-9.]+)')
+
+
+def _mask_for(w, h):
+    r = w / h
+    if r < 0.85:
+        return 'pm4ktv-round-poster.png'
+    if r <= 1.2:
+        return 'pm4ktv-round-square.png'
+    return 'pm4ktv-round-16x9.png'
+
+
+def round_artwork(pm4k):
+    """Rounded corners for every poster, thumbnail and card in every PM4K
+    window (home hubs, libraries, seasons, episodes, pre-play, playlists...).
+    Full-screen artwork (backgrounds) and tiny icons are left alone. Masked
+    images use aspectratio stretch: with `scale` Kodi crops the image but not
+    the mask, which rounded only one side."""
+    tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates')
+    total = 0
+    for path in glob.glob(os.path.join(tdir, '**/*.tpl'), recursive=True):
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+
+        def fix(m):
+            nonlocal total
+            block = m.group(0)
+            art = ARTWORK.search(block)
+            if not art or 'diffuse=' in art.group(1) or '<control type="image"' in block[1:]:
+                return block
+            sizes = dict((k, float(v)) for k, v in SIZE.findall(block))
+            w, h = sizes.get('width'), sizes.get('height')
+            if not w or not h or w >= 1000 or min(w, h) < 60:
+                return block
+            mask = _mask_for(w, h)
+            block = block.replace(art.group(0), '<texture{} diffuse="script.plex/masks/{}">{}</texture>'.format(
+                art.group(1), mask, art.group(2)), 1)
+            block = block.replace('<aspectratio>scale</aspectratio>', '<aspectratio>stretch</aspectratio>')
+            total += 1
+            return block
+
+        new = IMAGE_CONTROL.sub(fix, text)
+        # Grey placeholders behind hub artwork follow the same shape.
+        if os.path.basename(path).startswith('hub_'):
+            kind = 'poster' if 'poster' in path else '16x9' if 'ar16x9' in path else 'square'
             new = re.sub(r'<texture colordiffuse="([0-9A-Fa-f]{8})">script\.plex/white-square\.png</texture>',
-                         r'<texture colordiffuse="\1" ' + diffuse + r'>script.plex/white-square.png</texture>', new)
-            if new == text:
-                raise RuntimeError('theme: nothing to round in ' + os.path.basename(path))
+                         r'<texture colordiffuse="\1" diffuse="script.plex/masks/pm4ktv-round-' + kind + r'.png">'
+                         r'script.plex/white-square.png</texture>', new)
+        if new != text:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(new)
-            done += 1
-    return done
+    if total < 20:
+        raise RuntimeError('theme: only {} artwork images rounded, PM4K layout changed?'.format(total))
+    return total
+
+
+def focus_ring(pm4k):
+    """PM4K's focus frame (home/selected.png, a square orange outline drawn 5 px
+    around the focused item) becomes a rounded ring that follows the rounded
+    artwork. Drawn larger and 9-sliced with a wider border so corners keep shape."""
+    s = 4
+    size, ring, radius = 64, 5, RADIUS + 5
+    im = Image.new('RGBA', (size * s, size * s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    rgb = tuple(int(ACCENT[i:i + 2], 16) for i in (0, 2, 4))
+    d.rounded_rectangle([0, 0, size * s - 1, size * s - 1], radius=radius * s, fill=rgb + (255,))
+    d.rounded_rectangle([ring * s, ring * s, (size - ring) * s - 1, (size - ring) * s - 1],
+                        radius=(radius - ring) * s, fill=(0, 0, 0, 0))
+    im = im.resize((size, size), Image.LANCZOS)
+    im.save(os.path.join(pm4k, 'resources/skins/Main/media/script.plex/home/selected.png'), optimize=True)
+
+    tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates')
+    n = 0
+    for path in glob.glob(os.path.join(tdir, '**/*.tpl'), recursive=True):
+        with open(path, encoding='utf-8') as f:
+            text = f.read()
+        new = text.replace('<texture border="10">script.plex/home/selected.png</texture>',
+                           '<texture border="22">script.plex/home/selected.png</texture>')
+        if new != text:
+            n += new.count('border="22">script.plex/home/selected.png')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(new)
+    if n < 10:
+        raise RuntimeError('theme: focus frame found only {} times'.format(n))
+
+
+def rounded_corner_badge(pm4k):
+    """The orange 'unwatched' corner marks sit in the artwork's top-right corner:
+    round their outer corner like the artwork so they don't stick out."""
+    for name in ('cornerbox.png', 'unwatched.png', 'unwatched-rounded.png'):
+        _round_top_right(os.path.join(pm4k, 'resources/skins/Main/media/script.plex/indicators', name))
+
+
+def _round_top_right(path):
+    im = Image.open(path).convert('RGBA')
+    w, h = im.size
+    s = 4
+    r = int(round(RADIUS * w / 48.0))  # drawn ~48 px wide on a 244 px poster
+    mask = Image.new('L', (w * s, h * s), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([-w * s, 0, w * s - 1, 2 * h * s], radius=r * s, fill=255)
+    mask = mask.resize((w, h), Image.LANCZOS)
+    alpha = Image.composite(im.getchannel('A'), Image.new('L', (w, h), 0), mask)
+    im.putalpha(alpha)
+    im.save(path, optimize=True)
 
 
 ESTUARY_COLOURS = {
@@ -228,5 +308,7 @@ def apply(kodi, pm4k):
     backgrounds(pm4k)
     recolour_images(pm4k)
     make_masks(pm4k)
-    round_hub_images(pm4k)
+    round_artwork(pm4k)
+    focus_ring(pm4k)
+    rounded_corner_badge(pm4k)
     estuary(kodi)
