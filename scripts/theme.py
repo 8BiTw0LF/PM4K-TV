@@ -250,6 +250,64 @@ def _round_top_right(path):
     im.save(path, optimize=True)
 
 
+def indicators(pm4k):
+    """Watched / unwatched-count boxes (all indicator styles) sit in the
+    artwork's top-right corner: give them a rounded outer corner that follows
+    the artwork and a soft inner corner, in the same purple as the score badge."""
+    s, size, outer, inner = 8, 32, 10, 6
+    big = Image.new('L', (size * s, size * s), 0)
+    d = ImageDraw.Draw(big)
+    # top-right corner follows the artwork, bottom-left is soft, the rest square
+    d.rounded_rectangle([0, 0, size * s - 1, size * s - 1], radius=outer * s, fill=255,
+                        corners=(False, True, False, False))
+    mask2 = Image.new('L', (size * s, size * s), 0)
+    ImageDraw.Draw(mask2).rounded_rectangle([0, 0, size * s - 1, size * s - 1], radius=inner * s, fill=255,
+                                            corners=(False, False, False, True))
+    from PIL import ImageChops
+    alpha = ImageChops.multiply(big, mask2).resize((size, size), Image.LANCZOS)
+    Image.merge('RGBA', (Image.new('L', (size, size), 255),) * 3 + (alpha,)).save(
+        os.path.join(pm4k, 'resources/skins/Main/media/script.plex/pm4ktv-indicator.png'), optimize=True)
+
+    path = os.path.join(pm4k, 'resources/skins/Main/1080i/templates/includes/watched_indicator.xml.tpl')
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    old_mod = '<texture>{{ wbg|default("script.plex/white-square-bl-rounded_w.png") }}</texture>'
+    old_cls = '<texture>script.plex/white-square.png</texture>'
+    if text.count(old_mod) != 3 or text.count(old_cls) != 2:
+        raise RuntimeError('theme: watched_indicator.xml.tpl layout changed')
+    text = text.replace(old_mod, '<texture border="10">{{ wbg|default("script.plex/pm4ktv-indicator.png") }}</texture>')
+    text = text.replace(old_cls, '<texture border="10">script.plex/pm4ktv-indicator.png</texture>')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+    # modern indicators: purple box like the score badge (classic keeps orange)
+    path = os.path.join(pm4k, 'lib/templating/context.py')
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    for key in ('watched_bg', 'unwatched_count_bg'):
+        old = '"{}": "CC0C0420"'.format(key)
+        if text.count(old) != 1:
+            raise RuntimeError('theme: modern indicator colour {} not found'.format(key))
+        text = text.replace(old, '"{}": "D90C0420"'.format(key))
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+
+def button_colours(pm4k):
+    """Every player button theme looks alike: orange buttons that turn white
+    when focused (Modern already does this, Classic and Modern (colored)
+    coloured the focused button orange instead)."""
+    path = os.path.join(pm4k, 'lib/templating/context.py')
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    old = '"focusColor": None,\n                "noFocusColor": None'
+    if text.count(old) != 1:
+        raise RuntimeError('theme: base button colours not found in context.py')
+    text = text.replace(old, '"focusColor": "FFFFFFFF",\n                "noFocusColor": "E6FF8A1F"')
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+
 def rounded_panels(pm4k):
     """Tiles and panels drawn with PM4K's rounded square (radius ~4 px) get a
     rounder one that matches the artwork, e.g. the section tiles on Home.
@@ -427,4 +485,6 @@ def apply(kodi, pm4k):
     orange_controls(pm4k)
     focus_ring(pm4k)
     rounded_corner_badge(pm4k)
+    indicators(pm4k)
+    button_colours(pm4k)
     estuary(kodi)
