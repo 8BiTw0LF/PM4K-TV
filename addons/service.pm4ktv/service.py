@@ -180,8 +180,52 @@ def update_dir():
     return path
 
 
-def download(update):
+GUARD = [None]
+BUSY_WINDOWS = ('progressdialog', 'extendedprogressdialog', 'busydialog', 'busydialognocancel',
+                'yesnodialog', 'okdialog', 'selectdialog', 'notification')
+
+
+def wait_until_idle(monitor, timeout=90):
+    """PM4K shows its own dialogs while starting (sign-in, 'Rendering templates'
+    after an update). Kodi has a single instance of each dialog, so ours must
+    not open until those are gone, or they close or hijack ours."""
+    quiet, end = 0, time.time() + timeout
+    while time.time() < end:
+        busy = xbmc.Player().isPlaying() or any(
+            xbmc.getCondVisibility('Window.IsActive({})'.format(w)) for w in BUSY_WINDOWS)
+        quiet = 0 if busy else quiet + 1
+        if quiet >= 3:
+            return True
+        if monitor.waitForAbort(1):
+            return False
+        if GUARD[0] is not None:
+            GUARD[0].tick()  # keep the exit handling alive while we wait
+    return False
+
+
+def _download_once(update, dest, progress):
     import requests
+    sha = hashlib.sha256()
+    done = 0
+    with requests.get(update['url'], stream=True, timeout=30,
+                      headers={'User-Agent': 'PM4K-TV/{}'.format(BUILD.get('version', '?'))}) as r:
+        r.raise_for_status()
+        total = int(r.headers.get('content-length') or update['size'] or 0)
+        with open(dest, 'wb') as f:
+            for chunk in r.iter_content(chunk_size=256 * 1024):
+                f.write(chunk)
+                sha.update(chunk)
+                done += len(chunk)
+                if total:
+                    progress.update(int(done * 100 / total), 'PM4K TV',
+                                    L(32010).format(update['version']))
+    if update['size'] and done != update['size']:
+        raise IOError('size mismatch ({} of {} bytes)'.format(done, update['size']))
+    if update['digest'].startswith('sha256:') and update['digest'][7:] != sha.hexdigest():
+        raise IOError('checksum mismatch')
+
+
+def download(update, monitor):
     dest_dir = update_dir()
     for old in os.listdir(dest_dir):
         try:
@@ -189,31 +233,21 @@ def download(update):
         except OSError:
             pass
     dest = os.path.join(dest_dir, update['name'])
-    progress = xbmcgui.DialogProgress()
+    # Background progress (corner of the screen): it never collides with the
+    # modal progress dialogs PM4K uses itself.
+    progress = xbmcgui.DialogProgressBG()
     progress.create('PM4K TV', L(32010).format(update['version']))
-    sha = hashlib.sha256()
-    done = 0
     try:
-        with requests.get(update['url'], stream=True, timeout=30) as r:
-            r.raise_for_status()
-            total = int(r.headers.get('content-length') or update['size'] or 0)
-            with open(dest, 'wb') as f:
-                for chunk in r.iter_content(chunk_size=256 * 1024):
-                    if progress.iscanceled():
-                        raise KeyboardInterrupt
-                    f.write(chunk)
-                    sha.update(chunk)
-                    done += len(chunk)
-                    if total:
-                        progress.update(int(done * 100 / total))
+        for attempt in range(1, 4):
+            try:
+                _download_once(update, dest, progress)
+                return dest
+            except Exception as e:
+                log('download attempt {} failed: {}'.format(attempt, e), xbmc.LOGWARNING)
+                if attempt == 3 or monitor.waitForAbort(3 * attempt):
+                    raise
     finally:
         progress.close()
-
-    if update['size'] and done != update['size']:
-        raise IOError('size mismatch')
-    if update['digest'].startswith('sha256:') and update['digest'][7:] != sha.hexdigest():
-        raise IOError('checksum mismatch')
-    return dest
 
 
 def launch_installer(path):
@@ -242,33 +276,47 @@ def check_for_update(monitor, manual=False):
     if not manual and ADDON.getSetting('skipped_version') == update['version']:
         return
 
-    # Never interrupt playback.
-    while xbmc.Player().isPlaying():
-        if monitor.waitForAbort(30):
+    # Never interrupt playback or PM4K's own start-up dialogs.
+    for _ in range(5):
+        if not wait_until_idle(monitor, timeout=300):
+            if monitor.abortRequested():
+                return
+            continue
+        notes = update['notes'].splitlines()[:8]
+        text = L(32011).format(update['version'], BUILD.get('version', '?'))
+        if notes:
+            text += '\n\n' + '\n'.join(notes)
+        opened = time.time()
+        answer = xbmcgui.Dialog().yesnocustom('PM4K TV', text, '', nolabel=L(32012), yeslabel=L(32013))
+        if answer == 1:
+            break
+        if answer == 0:
+            ADDON.setSetting('skipped_version', update['version'])
             return
-
-    notes = update['notes'].splitlines()[:8]
-    text = L(32011).format(update['version'], BUILD.get('version', '?'))
-    if notes:
-        text += '\n\n' + '\n'.join(notes)
-    if not xbmcgui.Dialog().yesno('PM4K TV', text, nolabel=L(32012), yeslabel=L(32013)):
-        ADDON.setSetting('skipped_version', update['version'])
+        # Closed without an answer. Within a moment of opening, PM4K closed it
+        # (start-up); ask again once things are quiet. Otherwise the user
+        # pressed Back: ask again at the next start.
+        if time.time() - opened > 2:
+            return
+        log('update dialog was closed by another window; asking again')
+    else:
         return
 
     try:
-        path = download(update)
-    except KeyboardInterrupt:
-        return
+        path = download(update, monitor)
     except Exception as e:
         log('download failed: {}'.format(e), xbmc.LOGERROR)
-        xbmcgui.Dialog().ok('PM4K TV', L(32014))
+        xbmcgui.Dialog().ok('PM4K TV', L(32014) + '\n\n[COLOR FFB0A4C6]{}[/COLOR]'.format(e))
         return
+    if not wait_until_idle(monitor, timeout=60):
+        log('installer opened while busy')
     launch_installer(path)
 
 
 def main():
     monitor = xbmc.Monitor()
     guard = KioskGuard()
+    GUARD[0] = guard
     updates = bool(BUILD.get('package')) and xbmc.getCondVisibility('System.Platform.Android')
     next_check = time.time() + START_DELAY
 
