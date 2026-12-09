@@ -62,7 +62,14 @@ build_kodi() {
   fi
   make -C "$KODI/tools/depends/target/cmakebuildsys" BUILD_DIR="$BUILD" CMAKE_EXTRA_ARGUMENTS="$opts"
   cd "$BUILD"
-  make -j"$JOBS"
+  # Kodi downloads some sources from mirrors.kodi.tv while building, which
+  # sometimes fails; make picks up where it stopped.
+  local try
+  for try in 1 2 3; do
+    make -j"$JOBS" && break
+    [ "$try" = 3 ] && exit 1
+    echo "make failed (attempt $try), retrying in 60s"; sleep 60
+  done
   # Gradle pulls its plugins from Maven Central, which sometimes answers 429.
   local i
   for i in 1 2 3; do
