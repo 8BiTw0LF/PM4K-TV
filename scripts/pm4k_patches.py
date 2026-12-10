@@ -492,6 +492,24 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n"
                           "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n", w)
         return t
+    # Speed: PM4K asked Kodi on every DEBUG_LOG call whether Kodi's debug
+    # logging is on. That costs ~12 ms per call on a Chromecast with Google TV
+    # (0.44 s of the start-up alone, and more on every screen). Ask every 10 s.
+    def logging_py(t, w):
+        t = _replace_once(t, "_SHUTDOWN = False\n",
+                          "_SHUTDOWN = False\n"
+                          "_PM4KTV_KODI_DEBUG = [0.0, False]\n\n\n"
+                          "def _pm4ktv_kodi_debug():\n"
+                          "    import time\n"
+                          "    now = time.time()\n"
+                          "    if now - _PM4KTV_KODI_DEBUG[0] > 10:\n"
+                          "        _PM4KTV_KODI_DEBUG[:] = [now, xbmc.getCondVisibility('System.GetBool(debug.showloginfo)')]\n"
+                          "    return _PM4KTV_KODI_DEBUG[1]\n", w)
+        t = _replace_once(t, "    if not addonSettings.debug and not xbmc.getCondVisibility('System.GetBool(debug.showloginfo)'):\n",
+                          "    if not addonSettings.debug and not _pm4ktv_kodi_debug():  # PM4K TV\n", w)
+        return t
+    edit('lib/logging.py', logging_py)
+
     # Troubleshooting: start-up timing marks, optional profiling, log upload
     # (pm4k/lib/pm4ktv_tools.py).
     def default_py(t, w):

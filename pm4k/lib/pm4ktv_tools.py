@@ -31,9 +31,26 @@ def mark(name, once=True):
     if once and name in _marks:
         return
     _marks.add(name)
-    xbmc.log('[PM4K TV timing] {:6.2f}s  {}'.format(time.time() - T0, name), xbmc.LOGINFO)
+    up = _app_uptime()
+    xbmc.log('[PM4K TV timing] {:6.2f}s  {}{}'.format(
+        time.time() - T0, name, '  (app running {:.2f}s)'.format(up) if up is not None else ''), xbmc.LOGINFO)
+    if name == 'PM4K modules loaded':
+        imports_done()
     if name == 'home ready':
         stop_profile()
+
+
+def _app_uptime():
+    """Seconds since the app's process started (Linux /proc), so the time
+    before PM4K (Android, Kodi, Python) shows up too."""
+    try:
+        with open('/proc/self/stat') as f:
+            start_ticks = int(f.read().rsplit(')', 1)[1].split()[19])
+        with open('/proc/uptime') as f:
+            uptime = float(f.read().split()[0])
+        return uptime - start_ticks / float(os.sysconf('SC_CLK_TCK'))
+    except Exception:
+        return None
 
 
 # -- profiling -----------------------------------------------------------------
@@ -139,7 +156,10 @@ def report_text():
     head = [l for l in text.splitlines()[:40] if 'Running on' in l or 'Starting PM4KTV' in l]
     lines = [h.split('>:', 1)[-1].strip() for h in head] + [''] + out
     if prof:
-        lines += ['', 'Slowest (cumulative s, function):']
+        imports = [p.strip() for p in prof if p.strip().startswith('import ')]
+        if imports:
+            lines += ['', 'Slowest imports:'] + imports[:12]
+        lines += ['', 'Slowest functions (cumulative s):']
         for p in prof:
             parts = p.split()
             # pstats rows: ncalls tottime percall cumtime percall filename:lineno(function)
@@ -179,5 +199,57 @@ def upload_log():
     progress.close()
     xbmc.log('[PM4K TV] log uploaded: https://paste.kodi.tv/{}'.format(key), xbmc.LOGINFO)
     xbmcgui.Dialog().ok('PM4K TV', 'Log uploaded. Pass on this code:  [B][COLOR FFFF8A1F]{}[/COLOR][/B]'.format(key))
+
+
+# -- import timing (only for a measured start) -------------------------------
+
+_imports = []
+
+
+def _profiling_requested():
+    try:
+        import xbmcaddon
+        return xbmcaddon.Addon('script.plexmod').getSetting('pm4ktv_profile') == 'true'
+    except Exception:
+        return False
+
+
+def _time_imports():
+    """Time every top-level import PM4K does until its modules are loaded."""
+    import builtins
+    real = builtins.__import__
+    depth = [0]
+
+    def timed(name, globals=None, locals=None, fromlist=(), level=0):
+        if depth[0]:
+            return real(name, globals, locals, fromlist, level)
+        depth[0] += 1
+        t = time.time()
+        try:
+            return real(name, globals, locals, fromlist, level)
+        finally:
+            depth[0] -= 1
+            dt = time.time() - t
+            if dt > 0.03:
+                _imports.append((dt, name if not level else '.' * level + name))
+
+    builtins.__import__ = timed
+
+    def restore():
+        builtins.__import__ = real
+        for dt, name in sorted(_imports, reverse=True)[:25]:
+            xbmc.log('[PM4K TV profile] import {:6.3f}s {}'.format(dt, name), xbmc.LOGINFO)
+    return restore
+
+
+_restore_imports = _time_imports() if _profiling_requested() else None
+
+
+def imports_done():
+    global _restore_imports
+    if _restore_imports:
+        _restore_imports()
+        _restore_imports = None
+
 
 mark('PM4K started')
