@@ -239,7 +239,7 @@ def _replace_once(text, old, new, where):
     return text.replace(old, new)
 
 
-def _remove_setting(text, setting_id, where):
+def _remove_setting(text, setting_id, where, removed=None):
     """Remove one `XxxSetting('id', ...)...,` element (with chained calls such
     as .description(...) and a trailing `if ... else None`) from a tuple."""
     m = list(re.finditer(r"\b\w*Setting\(\s*'{}'".format(re.escape(setting_id)), text))
@@ -270,6 +270,9 @@ def _remove_setting(text, setting_id, where):
         i += 1
     else:
         raise PatchError('{}: unbalanced expression for {}'.format(where, setting_id))
+    element = text[start:i].strip().rstrip(',')
+    if removed is not None:
+        removed.append(element)
     # Remove the element and the whitespace before it on its line.
     line_start = text.rfind('\n', 0, start) + 1
     if text[line_start:start].strip() == '':
@@ -356,8 +359,16 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
         'FROM_KODI_REPOSITORY = True  # PM4K TV: updates come with the app', w))
 
     def settings(t, w):
+        # Removed settings leave the menu but keep existing in a section that is
+        # never listed: PM4K reads their defaults from the setting objects, and
+        # without them e.g. resuming a video failed (v0.1.13).
+        hidden = []
         for sid in REMOVED_SETTINGS:
-            t = _remove_setting(t, sid, w)
+            t = _remove_setting(t, sid, w, hidden)
+        t = _replace_once(t, "        'about': (\n",
+                          "        'pm4ktv_hidden': (\n            '', (\n" +
+                          ''.join('                {},\n'.format(e) for e in hidden) +
+                          "            )\n        ),\n        'about': (\n", w)
         t = _replace_once(t, "\n\nclass InfoSetting(BasicSetting):", KODI_SETTINGS_CODE + "\n\nclass InfoSetting(BasicSetting):", w)
         t = _replace_once(t, "            T(32053, 'Video'), (\n", "            T(32053, 'Video'), (\n" + KODI_VIDEO_SETTINGS, w)
         # Turning passthrough on/off shows/hides the per-format switches.
