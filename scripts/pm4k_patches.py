@@ -371,6 +371,16 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "            )\n        ),\n        'about': (\n", w)
         t = _replace_once(t, "\n\nclass InfoSetting(BasicSetting):", KODI_SETTINGS_CODE + "\n\nclass InfoSetting(BasicSetting):", w)
         t = _replace_once(t, "            T(32053, 'Video'), (\n", "            T(32053, 'Video'), (\n" + KODI_VIDEO_SETTINGS, w)
+        # Intro once per series (PM4K TV)
+        t = _replace_once(t, "                BoolUserSetting(\n                    'auto_skip_credits', T(32526, 'Auto Skip Credits'), False\n",
+                          "                BoolUserSetting(\n"
+                          "                    'pm4ktv_intro_once', 'Watch the intro once per series', False\n"
+                          "                ).description(\n"
+                          "                    'Show the intro of the first episode you watch of a series, then skip it on '\n"
+                          "                    'the following episodes. Starts over when you haven\\'t watched that series for '\n"
+                          "                    '6 hours. Only for episodes that have an intro marker.'\n"
+                          "                ),\n"
+                          "                BoolUserSetting(\n                    'auto_skip_credits', T(32526, 'Auto Skip Credits'), False\n", w)
         # Turning passthrough on/off shows/hides the per-format switches.
         t = _replace_once(t, "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n",
                           "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n"
@@ -454,7 +464,35 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n"
                           "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n", w)
         return t
-    edit('lib/windows/seekdialog.py', seekdialog)
+    def seekdialog_intro(t, w):
+        t = _replace_once(t, "                    self.autoSkipIntro = (self.bingeMode and not firstEp) or pbs.auto_skip_intro\n",
+                          "                    self.autoSkipIntro = (self.bingeMode and not firstEp) or pbs.auto_skip_intro\n"
+                          "                    if not self.autoSkipIntro and util.getUserSetting('pm4ktv_intro_once', False):\n"
+                          "                        self.autoSkipIntro = _pm4ktv_intro_seen(self.player.video)  # PM4K TV\n", w)
+        t = _replace_once(t, "\nfrom plexnet import plexapp\n",
+                          "\nfrom plexnet import plexapp\n\n"
+                          "_pm4ktv_intro_times = {}\n\n\n"
+                          "def _pm4ktv_intro_seen(video):\n"
+                          "    \"\"\"PM4K TV: True when an episode of this series started in the last 6 hours\n"
+                          "    (its intro has been seen), and remember this one.\"\"\"\n"
+                          "    try:\n"
+                          "        key = str(video.grandparentRatingKey or '')\n"
+                          "    except Exception:\n"
+                          "        key = ''\n"
+                          "    if not key:\n"
+                          "        return False\n"
+                          "    now = time.time()\n"
+                          "    episode = str(getattr(video, 'ratingKey', '') or '')\n"
+                          "    last = _pm4ktv_intro_times.get(key)\n"
+                          "    if last and last[0] == episode:\n"
+                          "        # same episode set up again (transcode seek, resume): same answer\n"
+                          "        _pm4ktv_intro_times[key] = (episode, last[1], now)\n"
+                          "        return last[1]\n"
+                          "    skip = last is not None and now - last[2] < 6 * 3600\n"
+                          "    _pm4ktv_intro_times[key] = (episode, skip, now)\n"
+                          "    return skip\n", w)
+        return t
+    edit('lib/windows/seekdialog.py', seekdialog_intro)
 
     # One score on every poster: ListItem.Property(pm4ktv.score) holds the
     # ready-made badge text (shown by theme.score_badges). Source priority:
