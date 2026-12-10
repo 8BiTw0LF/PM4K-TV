@@ -156,6 +156,9 @@ def _mask_for(w, h):
     return 'pm4ktv-round-16x9.png'
 
 
+PLACEHOLDER = re.compile(r'<texture([^>]*)>(script\.plex/(?:thumb_fallbacks/[^<]+|white-square\.png))</texture>')
+
+
 def round_artwork(pm4k):
     """Rounded corners for every poster, thumbnail and card in every PM4K
     window (home hubs, libraries, seasons, episodes, pre-play, playlists...).
@@ -186,6 +189,38 @@ def round_artwork(pm4k):
             return block
 
         new = IMAGE_CONTROL.sub(fix, text)
+
+        # Placeholders drawn under rounded artwork (fallback posters, dark
+        # squares) get the same mask, or their square corners show around it.
+        rounded = set()
+        for m in IMAGE_CONTROL.finditer(new):
+            if 'diffuse="script.plex/masks/pm4ktv-round-' in m.group(0):
+                sz = dict(SIZE.findall(m.group(0)))
+                rounded.add((sz.get('width'), sz.get('height')))
+
+        def placeholder(m):
+            nonlocal total
+            block = m.group(0)
+            if '<control type="image"' in block[1:]:
+                return block
+            tex = PLACEHOLDER.search(block)
+            if not tex or ' diffuse=' in tex.group(1):
+                return block
+            sz = dict(SIZE.findall(block))
+            try:
+                w, h = float(sz.get('width')), float(sz.get('height'))
+            except (TypeError, ValueError):
+                return block
+            if w >= 1000 or min(w, h) < 60:
+                return block
+            if 'thumb_fallbacks' not in tex.group(2) and (sz.get('width'), sz.get('height')) not in rounded:
+                return block
+            total += 1
+            block = block.replace(tex.group(0), '<texture{} diffuse="script.plex/masks/{}">{}</texture>'.format(
+                tex.group(1), _mask_for(w, h), tex.group(2)), 1)
+            return block.replace('<aspectratio>scale</aspectratio>', '<aspectratio>stretch</aspectratio>')
+
+        new = IMAGE_CONTROL.sub(placeholder, new)
         # Grey placeholders behind hub artwork follow the same shape.
         if os.path.basename(path).startswith('hub_'):
             kind = 'poster' if 'poster' in path else '16x9' if 'ar16x9' in path else 'square'

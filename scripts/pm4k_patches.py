@@ -26,7 +26,93 @@ REMOVED_SETTINGS = [
     'path_mapping',             # direct play from SMB/NFS shares: compiled out of PM4K TV
     'onss_library_back_home',   # CoreELEC screensaver workaround
     'subtitle_download_fallback',  # Kodi subtitle add-ons: none in PM4K TV
+    'subtitle_download_from',   # only one source left (Plex)
+    'calculate_oshash',         # OpenSubtitles hash for Kodi subtitle add-ons
+    'use_external_audio',       # external audio files: needs path mapping
+    'path_mapping_indicators',  # path mapping is compiled out
+    'audio_channels_kodi',      # Kodi's channel setting is not reachable in the app
+    'use_alternate_seek2',      # CoreELEC/webOS seek workarounds, not needed on Android TV
+    'seek_back_on_start',
+    'initial_seek_blackout',
+    'resume_seek_behind',
+    'resume_seek_behind_pause',
+    'resume_seek_behind_after',
+    'resume_seek_behind_onlydp',
+    'action_on_wake',           # "Restart PM4K" would close the app
+    'dump_config',              # developer option
+    'addon_path',               # About: file system paths and PM4K's own updater
+    'userdata_path',
+    'service_status',
+    'i_last_update_check',
 ]
+
+# Kodi settings PM4K TV shows in PM4K's settings (Kodi's own menus are hidden).
+KODI_SETTINGS_CODE = r'''
+
+
+def _pm4ktv_kodi_get(kodi_id, default=None):
+    try:
+        res = json.loads(xbmc.executeJSONRPC(json.dumps({
+            "jsonrpc": "2.0", "id": 1, "method": "Settings.GetSettingValue", "params": {"setting": kodi_id}})))
+        return res["result"]["value"]
+    except Exception:
+        return default
+
+
+def _pm4ktv_kodi_set(kodi_id, value):
+    xbmc.executeJSONRPC(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "Settings.SetSettingValue",
+                                    "params": {"setting": kodi_id, "value": value}}))
+
+
+class KodiBoolSetting(BoolSetting):
+    """A Kodi setting (stored by Kodi, not PM4K). Hidden while Kodi hides it."""
+    def __init__(self, kodi_id, label, default):
+        BoolSetting.__init__(self, 'pm4ktv.' + kodi_id, label, default,
+                             show_cb=lambda: _pm4ktv_kodi_get(kodi_id) is not None)
+        self.kodi_id = kodi_id
+
+    def get(self, *args, **kwargs):
+        value = _pm4ktv_kodi_get(self.kodi_id)
+        return self.default if value is None else bool(value)
+
+    def set(self, val, skip_get=False):
+        _pm4ktv_kodi_set(self.kodi_id, bool(val))
+        self.emit_events(self.ID, val)
+
+
+class KodiOptionsSetting(OptionsSetting):
+    def __init__(self, kodi_id, label, default, options):
+        OptionsSetting.__init__(self, 'pm4ktv.' + kodi_id, label, default, options,
+                                show_cb=lambda: _pm4ktv_kodi_get(kodi_id) is not None)
+        self.kodi_id = kodi_id
+
+    def get(self, *args, **kwargs):
+        value = _pm4ktv_kodi_get(self.kodi_id)
+        return self.default if value is None else value
+
+    def set(self, val, skip_get=False):
+        _pm4ktv_kodi_set(self.kodi_id, val)
+        self.emit_events(self.ID, val)
+'''
+
+KODI_VIDEO_SETTINGS = r'''                KodiOptionsSetting('videoplayer.adjustrefreshrate', 'Match display refresh rate', 2, (
+                    (0, 'Off'), (2, 'On start/stop'), (1, 'Always'), (3, 'On start'),
+                )).description('Switch the TV to the frame rate of the video (e.g. 24p for films) so motion is '
+                               'smooth. Default: On start/stop.'),
+                KodiBoolSetting('videoplayer.convertdovi', 'Dolby Vision: play profile 7 as 8.1', True).description(
+                    'UHD Blu-ray Dolby Vision (profile 7) is converted to profile 8.1, which TV boxes can play, '
+                    'instead of falling back to HDR10. Default: On.'),
+'''
+
+KODI_AUDIO_SETTINGS = r'''                KodiBoolSetting('audiooutput.passthrough', 'Audio passthrough', False).description(
+                    'Send Dolby/DTS audio untouched to your receiver or soundbar, then turn on the formats it '
+                    'supports below. Leave off when the TV speakers are used.'),
+                KodiBoolSetting('audiooutput.ac3passthrough', 'Passthrough: Dolby Digital (AC3)', True),
+                KodiBoolSetting('audiooutput.eac3passthrough', 'Passthrough: Dolby Digital Plus (E-AC3, Atmos)', False),
+                KodiBoolSetting('audiooutput.truehdpassthrough', 'Passthrough: Dolby TrueHD (Atmos)', False),
+                KodiBoolSetting('audiooutput.dtspassthrough', 'Passthrough: DTS', False),
+                KodiBoolSetting('audiooutput.dtshdpassthrough', 'Passthrough: DTS-HD / DTS:X', False),
+'''
 
 
 # Lift (percent of screen height) that puts subtitles just above PM4K's OSD,
@@ -272,11 +358,16 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
     def settings(t, w):
         for sid in REMOVED_SETTINGS:
             t = _remove_setting(t, sid, w)
-        # Subtitle downloads: Plex only (no Kodi subtitle add-ons).
-        t = _replace_once(t, "                        ('ask', T(33694, 'Ask')),\n"
-                             "                        ('plex', 'Plex'),\n"
-                             "                        ('kodi', 'Kodi'),\n",
-                          "                        ('plex', 'Plex'),\n", w)
+        t = _replace_once(t, "\n\nclass InfoSetting(BasicSetting):", KODI_SETTINGS_CODE + "\n\nclass InfoSetting(BasicSetting):", w)
+        t = _replace_once(t, "            T(32053, 'Video'), (\n", "            T(32053, 'Video'), (\n" + KODI_VIDEO_SETTINGS, w)
+        # Turning passthrough on/off shows/hides the per-format switches.
+        t = _replace_once(t, "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n",
+                          "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n"
+                          "        if getattr(setting, 'kodi_id', '') == 'audiooutput.passthrough':  # PM4K TV\n"
+                          "            pos = self.settingsList.getSelectedPos()\n"
+                          "            self.showSettings(self.lastSection)\n"
+                          "            self.settingsList.setSelectedItemByPos(pos)\n", w)
+        t = _replace_once(t, "            T(32931, 'Audio/Subtitles'), (\n", "            T(32931, 'Audio/Subtitles'), (\n" + KODI_AUDIO_SETTINGS, w)
         # Sleep event: an Android TV app can't reboot, power off or suspend the device.
         t = _replace_once(t, "                     ('quit', T(32704, 'Quit Kodi')), ('reboot', T(32426, 'Reboot')),\n"
                              "                     ('shutdown', T(32423, 'Shutdown')),\n"
