@@ -104,16 +104,63 @@ def _log_file():
     return max(logs, key=os.path.getmtime) if logs else None
 
 
-def upload_log():
-    import requests
+# Kodi's start-up chatter that says nothing about PM4K (GL extensions, codec
+# lists, add-on lists, keymaps): left out of uploads and reports.
+_NOISE = re.compile(r'GL_EXTENSIONS|EGL_|Mediacodec decoder|CAddonMgr::FindAddons|Loading special://xbmc/system/keymaps|'
+                    r'CKeyboardLayoutManager|GL_VENDOR|GL_RENDERER|GL_SHADING|RetroPlayer|SetNativeResolution')
+
+
+def _read_log(only_last_start=True):
     path = _log_file()
     if not path:
-        xbmcgui.Dialog().ok('PM4K TV', 'No log file found.')
-        return
+        return None
     with io.open(path, encoding='utf-8', errors='replace') as f:
         text = f.read()
+    if only_last_start:  # from the last "Starting PM4KTV" on
+        k = text.rfind('Starting PM4KTV')
+        if k > 0:
+            text = text[text.rfind('\n', 0, k) + 1:]
     for rx, repl in _SECRETS:
         text = rx.sub(repl, text)
+    return '\n'.join(l for l in text.splitlines() if not _NOISE.search(l))
+
+
+def report_text():
+    """The measurement in short: timing marks, slowest functions, errors."""
+    text = _read_log() or ''
+    out, prof = [], []
+    for line in text.splitlines():
+        if '[PM4K TV timing]' in line:
+            out.append(line.split('[PM4K TV timing]', 1)[1].strip())
+        elif '[PM4K TV profile]' in line:
+            prof.append(line.split('[PM4K TV profile]', 1)[1].rstrip())
+        elif ' error <' in line or 'Traceback' in line:
+            out.append('ERROR ' + line.split('>:', 1)[-1].strip()[:150])
+    head = [l for l in text.splitlines()[:40] if 'Running on' in l or 'Starting PM4KTV' in l]
+    lines = [h.split('>:', 1)[-1].strip() for h in head] + [''] + out
+    if prof:
+        lines += ['', 'Slowest (cumulative s, function):']
+        for p in prof:
+            parts = p.split()
+            # pstats rows: ncalls tottime percall cumtime percall filename:lineno(function)
+            if len(parts) >= 6 and parts[3].replace('.', '', 1).isdigit():
+                where = parts[5].split('/')[-1] if '/' in parts[5] else parts[5]
+                lines.append('{:>8} {}'.format(parts[3], where[:90]))
+    else:
+        lines += ['', 'No profile in this log: turn on "Measure start-up speed" and restart the app.']
+    return '\n'.join(lines)
+
+
+def show_report():
+    xbmcgui.Dialog().textviewer('PM4K TV: start-up measurement', report_text())
+
+
+def upload_log():
+    import requests
+    text = _read_log()
+    if text is None:
+        xbmcgui.Dialog().ok('PM4K TV', 'No log file found.')
+        return
     data = text.encode('utf-8')
     if len(data) > MAX_BYTES:  # keep the end: that is where the problem is
         data = data[-MAX_BYTES:]
@@ -131,8 +178,6 @@ def upload_log():
         return
     progress.close()
     xbmc.log('[PM4K TV] log uploaded: https://paste.kodi.tv/{}'.format(key), xbmc.LOGINFO)
-    xbmcgui.Dialog().ok('PM4K TV', 'Log uploaded. Pass on this code:\n\n[B][COLOR FFFF8A1F]{}[/COLOR][/B]\n\n'
-                                   '(paste.kodi.tv/{})'.format(key, key))
-
+    xbmcgui.Dialog().ok('PM4K TV', 'Log uploaded. Pass on this code:  [B][COLOR FFFF8A1F]{}[/COLOR][/B]'.format(key))
 
 mark('PM4K started')
