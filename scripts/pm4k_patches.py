@@ -381,6 +381,30 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "                    '6 hours. Only for episodes that have an intro marker.'\n"
                           "                ),\n"
                           "                BoolUserSetting(\n                    'auto_skip_credits', T(32526, 'Auto Skip Credits'), False\n", w)
+        # Troubleshooting entries in About (PM4K TV)
+        t = _replace_once(t, "            T(32052, 'About'), (\n",
+                          "            T(32052, 'About'), (\n"
+                          "                PM4KTVActionSetting('pm4ktv_upload_log', 'Upload log', 'upload_log').description(\n"
+                          "                    'Uploads the log (sign-in tokens, passwords and e-mail addresses removed) and '\n"
+                          "                    'shows a short code to pass on when reporting a problem.'),\n"
+                          "                BoolSetting('pm4ktv_profile', 'Measure start-up speed', False).description(\n"
+                          "                    'Measures where the time goes during the next start of the app and writes it '\n"
+                          "                    'to the log, then turns itself off. Use Upload log afterwards.'),\n", w)
+        t = _replace_once(t, "\n\nclass InfoSetting(BasicSetting):",
+                          "\n\nclass PM4KTVActionSetting(BasicSetting):\n"
+                          "    type = 'BUTTON'\n\n"
+                          "    def __init__(self, ID, label, action):\n"
+                          "        BasicSetting.__init__(self, ID, label, None)\n"
+                          "        self.action = action\n\n"
+                          "    def valueLabel(self):\n"
+                          "        return ''\n\n"
+                          "    def run(self):\n"
+                          "        from lib import pm4ktv_tools\n"
+                          "        getattr(pm4ktv_tools, self.action)()\n"
+                          "\n\nclass InfoSetting(BasicSetting):", w)
+        t = _replace_once(t, "        elif setting.type == 'BUTTON':\n            self.buttonDialog(mli, setting)\n",
+                          "        elif setting.type == 'BUTTON':\n"
+                          "            setting.run() if hasattr(setting, 'run') else self.buttonDialog(mli, setting)\n", w)
         # Turning passthrough on/off shows/hides the per-format switches.
         t = _replace_once(t, "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n",
                           "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n"
@@ -464,6 +488,43 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n"
                           "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n", w)
         return t
+    # Troubleshooting: start-up timing marks, optional profiling, log upload
+    # (pm4k/lib/pm4ktv_tools.py).
+    def default_py(t, w):
+        t = _replace_once(t, "from __future__ import absolute_import\n",
+                          "from __future__ import absolute_import\n"
+                          "from lib import pm4ktv_tools  # PM4K TV: start-up timing (first, for the start time)\n", w)
+        t = _replace_once(t, "                from lib import main\n",
+                          "                from lib import main\n"
+                          "                pm4ktv_tools.mark('PM4K modules loaded')\n", w)
+        return t
+    edit('default.py', default_py)
+
+    def main_py(t, w):
+        t = _replace_once(t, "            render_templates(force=force_render)\n",
+                          "            render_templates(force=force_render)\n"
+                          "        from lib import pm4ktv_tools\n"
+                          "        pm4ktv_tools.mark('templates ready')\n", w)
+        t = _replace_once(t, "    util.DEBUG_LOG('[ STARTED: {0} ----",
+                          "    from lib import pm4ktv_tools\n"
+                          "    pm4ktv_tools.start_profile()\n"
+                          "    util.DEBUG_LOG('[ STARTED: {0} ----", w)
+        t = _replace_once(t, "            if plex.init(local=util.getSetting('local_mode', False)):\n",
+                          "            if plex.init(local=util.getSetting('local_mode', False)):\n"
+                          "                pm4ktv_tools.mark('signed in, server selected')\n", w)
+        return t
+    edit('lib/main.py', main_py)
+
+    def home_ready(t, w):
+        return _replace_once(t, "            self.setBoolProperty('loading.content', False)\n\n"
+                                "            on_home = self.lastSection and self.lastSection.key is None\n",
+                             "            self.setBoolProperty('loading.content', False)\n"
+                             "            if is_home:  # PM4K TV\n"
+                             "                from lib import pm4ktv_tools\n"
+                             "                pm4ktv_tools.mark('home ready')\n\n"
+                             "            on_home = self.lastSection and self.lastSection.key is None\n", w)
+    edit('lib/windows/home.py', home_ready)
+
     def seekdialog_intro(t, w):
         t = _replace_once(t, "                    self.autoSkipIntro = (self.bingeMode and not firstEp) or pbs.auto_skip_intro\n",
                           "                    self.autoSkipIntro = (self.bingeMode and not firstEp) or pbs.auto_skip_intro\n"

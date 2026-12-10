@@ -220,6 +220,22 @@ def slim_python(kodi):
     write(mk, text.replace(old, 'rm -rf test config config-@PYTHON_VERSION@ lib-dynload ' + prune + ' ;'))
 
 
+def precompile_python(kodi):
+    # First start after an install/update compiled every imported module on the
+    # box. Precompile with the depends' native Python (same version as the APK's).
+    step('python: precompile standard library and add-ons (scripts/precompile.py)')
+    mk = os.path.join(kodi, 'tools/android/packaging/Makefile.in')
+    text = read(mk)
+    anchor = 'find . -name "*.so" -exec rm -f {} \\;\n'
+    if text.count(anchor) != 1:
+        die('packaging Makefile.in: python rule anchor not found')
+    script = os.path.join(ROOT, 'scripts', 'precompile.py')
+    rule = ('\tif [ -x $(NATIVEPREFIX)/bin/python3 ]; then $(NATIVEPREFIX)/bin/python3 {} '
+            'xbmc/assets/python@PYTHON_VERSION@/lib/python@PYTHON_VERSION@ xbmc/assets/addons; '
+            'else echo "precompile: native python3 missing, skipped"; fi\n').format(script)
+    write(mk, text.replace(anchor, anchor + rule, 1))
+
+
 def bundle_addons(kodi, pm4k, modules):
     step('addons: bundling PM4K, its Python modules and service.pm4ktv')
     bundled = []
@@ -447,6 +463,7 @@ def main():
     remove_addons(kodi)
     slim_estuary(kodi)
     slim_python(kodi)
+    precompile_python(kodi)
     bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
     merge_settings(kodi)
     kiosk_startup(kodi)
