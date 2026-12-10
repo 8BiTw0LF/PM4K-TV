@@ -463,7 +463,7 @@ def main():
     remove_addons(kodi)
     slim_estuary(kodi)
     slim_python(kodi)
-    precompile_python(kodi)
+    # precompile_python(kodi)  # disabled: needs the exact Python version of the APK (see 0.1.16)
     bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
     merge_settings(kodi)
     kiosk_startup(kodi)
