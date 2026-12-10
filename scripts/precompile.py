@@ -14,7 +14,12 @@ starts after an install or update, which makes that start slow on TV boxes.
 Both use unchecked-hash pycs: valid regardless of file times, which change when
 Android unpacks the APK.
 
-usage: precompile.py <stdlib dir> <addons dir>
+usage: precompile.py <python version, e.g. 3.11> <stdlib dir> <addons dir>
+
+The .pyc format changes between Python versions, so this only runs with the
+APK's exact major.minor version: it looks for that interpreter (PM4KTV_PYTHON,
+the depends' native Python, pythonX.Y on PATH) and does nothing if none is found.
+A wrong version would leave the app unable to start (0.1.16).
 """
 import os
 import py_compile
@@ -55,7 +60,33 @@ def addons(root):
     print('precompile: add-ons {} modules ({} not compilable)'.format(done, failed))
 
 
+def find_python(want):
+    import shutil
+    import subprocess
+    candidates = [os.environ.get('PM4KTV_PYTHON', ''), os.environ.get('NATIVEPREFIX', '') + '/bin/python3',
+                  shutil.which('python' + want) or '']
+    for exe in candidates:
+        if not exe or not os.path.isfile(exe):
+            continue
+        try:
+            out = subprocess.check_output([exe, '-c', 'import sys; print("%d.%d" % sys.version_info[:2])'])
+        except Exception:
+            continue
+        if out.decode().strip() == want:
+            return exe
+    return None
+
+
 if __name__ == '__main__':
-    print('precompile: Python {}'.format(sys.version.split()[0]))
-    stdlib(sys.argv[1])
-    addons(sys.argv[2])
+    want, std_dir, addon_dir = sys.argv[1:4]
+    have = '%d.%d' % sys.version_info[:2]
+    if have != want:
+        exe = os.environ.get('PM4KTV_PRECOMPILE_CHILD') is None and find_python(want)
+        if not exe:
+            print('precompile: no Python {} found (running {}), skipped'.format(want, have))
+            sys.exit(0)
+        os.environ['PM4KTV_PRECOMPILE_CHILD'] = '1'
+        os.execv(exe, [exe, os.path.abspath(__file__)] + sys.argv[1:])
+    print('precompile: Python {} (APK: {})'.format(sys.version.split()[0], want))
+    stdlib(std_dir)
+    addons(addon_dir)

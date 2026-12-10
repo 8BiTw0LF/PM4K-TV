@@ -163,10 +163,39 @@ jobs:
             echo "KODI_ANDROID_KEY_ALIAS=pm4ktv"
           } >> "$GITHUB_ENV"
 
+      # Precompiling the APK's Python code needs the APK's Python version
+      # (scripts/precompile.py checks it and skips otherwise).
+      - name: Python 3.11 for precompiling
+        id: py311
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          update-environment: false
+
       - name: Build Kodi + APK
         env:
           PM4KTV_VERSION: ${{ needs.meta.outputs.version }}
+          PM4KTV_PYTHON: ${{ steps.py311.outputs.python-path }}
         run: scripts/build.sh ${{ matrix.arch }} kodi
+
+      - name: Check precompiled Python matches the app's Python
+        env:
+          PY311: ${{ steps.py311.outputs.python-path }}
+        run: |
+          # 0.1.16 shipped .pyc files for the wrong Python and could not start. Never again.
+          apk=$(ls out/pm4k-tv-*.apk | head -n1)
+          "$PY311" - "$apk" <<'PY'
+          import importlib.util, sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
+          pycs = [n for n in z.namelist() if n.endswith('.pyc')]
+          bad = [n for n in pycs if z.read(n)[:4] != importlib.util.MAGIC_NUMBER]
+          print('{} .pyc files, {} with a wrong magic number'.format(len(pycs), len(bad)))
+          stdlib_src = [n for n in z.namelist() if '/python3.11/' in n and n.endswith('/os.py')]
+          stdlib_pyc = [n for n in pycs if n.endswith('/python3.11/os.pyc')]
+          if bad or not (stdlib_src or stdlib_pyc):
+              print('\n'.join(bad[:20]) or 'standard library missing')
+              sys.exit(1)
+          PY
 
       - name: Check the app's entry points are exported
         run: |

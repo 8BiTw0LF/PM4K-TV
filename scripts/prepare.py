@@ -230,9 +230,8 @@ def precompile_python(kodi):
     if text.count(anchor) != 1:
         die('packaging Makefile.in: python rule anchor not found')
     script = os.path.join(ROOT, 'scripts', 'precompile.py')
-    rule = ('\tif [ -x $(NATIVEPREFIX)/bin/python3 ]; then $(NATIVEPREFIX)/bin/python3 {} '
-            'xbmc/assets/python@PYTHON_VERSION@/lib/python@PYTHON_VERSION@ xbmc/assets/addons; '
-            'else echo "precompile: native python3 missing, skipped"; fi\n').format(script)
+    rule = ('\tNATIVEPREFIX=$(NATIVEPREFIX) python3 {} @PYTHON_VERSION@ '
+            'xbmc/assets/python@PYTHON_VERSION@/lib/python@PYTHON_VERSION@ xbmc/assets/addons\n').format(script)
     write(mk, text.replace(anchor, anchor + rule, 1))
 
 
@@ -463,7 +462,7 @@ def main():
     remove_addons(kodi)
     slim_estuary(kodi)
     slim_python(kodi)
-    # precompile_python(kodi)  # disabled: needs the exact Python version of the APK (see 0.1.16)
+    precompile_python(kodi)
     bundle_addons(kodi, os.path.abspath(args.pm4k), os.path.abspath(args.modules))
     merge_settings(kodi)
     kiosk_startup(kodi)
