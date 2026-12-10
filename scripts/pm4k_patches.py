@@ -211,6 +211,57 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
         with open(path, 'w', encoding='utf-8') as f:
             f.write(text)
 
+    # Files PM4K TV adds to PM4K (pm4k/ in this repo).
+    extra = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'pm4k')
+    for root, _, files in os.walk(extra):
+        for name in files:
+            src = os.path.join(root, name)
+            dst = os.path.join(pm4k_dir, os.path.relpath(src, extra))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(src, 'rb') as f, open(dst, 'wb') as g:
+                g.write(f.read())
+
+    # "By Weighted Rating" library sort (Bayesian average of TMDb votes,
+    # pm4k/lib/pm4ktv_weighted.py). Only offered when the build has a TMDb key.
+    edit('lib/_included_packages/plexnet/plexlibrary.py', lambda t, w: _replace_once(
+        t, "        self._applyBoolFilters(args, bool_filters, type_)\n\n"
+           "        if args:\n"
+           "            path += util.joinArgs(args, '?' not in path)\n\n"
+           "        return plexobjects.listItems(self.server, path, tag_fallback=tag_fallback,",
+        "        self._applyBoolFilters(args, bool_filters, type_)\n\n"
+        "        if sort and sort[0] == 'pm4ktv.weighted':  # PM4K TV\n"
+        "            from lib import pm4ktv_weighted\n"
+        "            return pm4ktv_weighted.items(self, path, args, start, size, sort[1] == 'desc')\n\n"
+        "        if args:\n"
+        "            path += util.joinArgs(args, '?' not in path)\n\n"
+        "        return plexobjects.listItems(self.server, path, tag_fallback=tag_fallback,", w))
+
+    def library(t, w):
+        entry = ("        'pm4ktv.weighted': {'title': 'By Weighted Rating (TMDb)', 'display': 'Weighted Rating',\n"
+                 "                            'defSortDesc': True},\n")
+        t = _replace_once(t, "    'movie': {\n        'titleSort':", "    'movie': {\n" + entry + "        'titleSort':", w)
+        t = _replace_once(t, "    'show': {\n        'titleSort':", "    'show': {\n" + entry + "        'titleSort':", w)
+        t = _replace_once(t, "            searchTypes = ['titleSort', 'year', 'originallyAvailableAt', 'rating', 'audienceRating', 'userRating',\n"
+                             "                           'contentRating', 'duration',",
+                          "            searchTypes = ['titleSort', 'year', 'originallyAvailableAt', 'rating', 'audienceRating'] + \\\n"
+                          "                _pm4ktv_weighted_sort() + ['userRating',\n"
+                          "                           'contentRating', 'duration',", w)
+        t = _replace_once(t, "            searchTypes = ['titleSort', 'year', 'originallyAvailableAt', 'rating', 'audienceRating', 'userRating',\n"
+                             "                           'contentRating', 'unviewedLeafCount',",
+                          "            searchTypes = ['titleSort', 'year', 'originallyAvailableAt', 'rating', 'audienceRating'] + \\\n"
+                          "                _pm4ktv_weighted_sort() + ['userRating',\n"
+                          "                           'contentRating', 'unviewedLeafCount',", w)
+        t = _replace_once(t, "\nSORT_KEYS = {\n",
+                          "\ndef _pm4ktv_weighted_sort():\n"
+                          "    try:\n"
+                          "        from lib import pm4ktv_weighted\n"
+                          "        return ['pm4ktv.weighted'] if pm4ktv_weighted.available() else []\n"
+                          "    except Exception:\n"
+                          "        return []\n\n\n"
+                          "SORT_KEYS = {\n", w)
+        return t
+    edit('lib/windows/library.py', library)
+
     # PM4K's own updater and its settings are off: PM4K TV ships PM4K updates
     # itself. PM4K already hides all of that when it was installed "from a Kodi
     # repository", so use that switch.

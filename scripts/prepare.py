@@ -415,7 +415,10 @@ def android_integration(kodi, version):
         'version_code': code,
         'package': BRANDING['APP_PACKAGE'],
         'repo': '8BiTw0LF/PM4K-TV',
+        # TMDb key for the weighted-rating sort (repo secret PM4KTV_TMDB_KEY)
+        'tmdb_key': os.environ.get('PM4KTV_TMDB_KEY', '').strip(),
     }
+    step('service.pm4ktv: TMDb key ' + ('present' if info['tmdb_key'] else 'MISSING (no weighted sort)'))
     res = os.path.join(kodi, 'addons', 'service.pm4ktv', 'resources')
     os.makedirs(res, exist_ok=True)
     write(os.path.join(res, 'build.json'), json.dumps(info, indent=2) + '\n')
