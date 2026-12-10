@@ -381,9 +381,10 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "                    '6 hours. Only for episodes that have an intro marker.'\n"
                           "                ),\n"
                           "                BoolUserSetting(\n                    'auto_skip_credits', T(32526, 'Auto Skip Credits'), False\n", w)
-        # Troubleshooting entries in About (PM4K TV)
-        t = _replace_once(t, "            T(32052, 'About'), (\n",
-                          "            T(32052, 'About'), (\n"
+        # Troubleshooting entries at the top of System (PM4K TV). Not in About:
+        # PM4K's About list can't be focused.
+        t = _replace_once(t, "            T(33600, 'System'), (\n",
+                          "            T(33600, 'System'), (\n"
                           "                PM4KTVActionSetting('pm4ktv_upload_log', 'Upload log', 'upload_log').description(\n"
                           "                    'Uploads the log (sign-in tokens, passwords and e-mail addresses removed) and '\n"
                           "                    'shows a short code to pass on when reporting a problem.'),\n"
