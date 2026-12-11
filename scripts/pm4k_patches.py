@@ -534,11 +534,13 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
     def native_languages(t, w):
         import sys as _sys
         _sys.path.insert(0, os.path.join(pm4k_dir, 'lib', '_included_packages'))
+        dont_write, _sys.dont_write_bytecode = _sys.dont_write_bytecode, True  # no stray .pyc in the APK
         try:
             from iso639 import languages
             langs = [(b, a) for a, b in sorted([(l.name, l.part2t) for l in languages if l.part1])]
         finally:
             _sys.path.pop(0)
+            _sys.dont_write_bytecode = dont_write
         return _replace_once(t, "                    [(b, a) for a, b in sorted([(l.name, l.part2t) for l in languages if l.part1])]",
                              "                    {!r}  # PM4K TV: precomputed".format(langs), w)
     edit('lib/windows/settings.py', native_languages)
