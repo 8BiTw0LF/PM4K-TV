@@ -235,6 +235,47 @@ def precompile_python(kodi):
     write(mk, text.replace(anchor, anchor + rule, 1))
 
 
+def lazy_chardet(addons):
+    # requests imports chardet, and chardet imports all its language models
+    # (megabytes of tables) up front: about a second on a TV box, at every start,
+    # in every Python script. PM4K never needs to guess a text encoding at
+    # start-up, so chardet loads its detector the first time it is used.
+    init = None
+    for root, _, files in os.walk(os.path.join(addons, 'script.module.chardet')):
+        if '__init__.py' in files and os.path.basename(root) == 'chardet':
+            init = os.path.join(root, '__init__.py')
+    if not init:
+        die('script.module.chardet: chardet/__init__.py not found')
+    text = read(init)
+    eager = ('from .charsetgroupprober import CharSetGroupProber\n'
+             'from .charsetprober import CharSetProber\n'
+             'from .enums import InputState\n'
+             'from .resultdict import ResultDict\n'
+             'from .universaldetector import UniversalDetector\n')
+    if text.count(eager) != 1:
+        die('chardet/__init__.py layout changed')
+    text = text.replace(eager, (
+        'from typing import TYPE_CHECKING\n'
+        'if TYPE_CHECKING:  # PM4K TV: the detector is loaded on first use\n'
+        '    from .resultdict import ResultDict\n\n\n'
+        'def __getattr__(name):\n'
+        '    if name in ("CharSetGroupProber", "CharSetProber", "InputState", "ResultDict", "UniversalDetector"):\n'
+        '        import importlib\n'
+        '        mod = {"CharSetGroupProber": ".charsetgroupprober", "CharSetProber": ".charsetprober",\n'
+        '               "InputState": ".enums", "ResultDict": ".resultdict",\n'
+        '               "UniversalDetector": ".universaldetector"}[name]\n'
+        '        return getattr(importlib.import_module(mod, __name__), name)\n'
+        '    raise AttributeError(name)\n'))
+    text = text.replace(') -> ResultDict:', ') -> "ResultDict":').replace(') -> List[ResultDict]:', ') -> "List[ResultDict]":')
+    text = text.replace('    detector = UniversalDetector(',
+                        '    from .universaldetector import UniversalDetector\n'
+                        '    from .charsetgroupprober import CharSetGroupProber\n'
+                        '    from .charsetprober import CharSetProber\n'
+                        '    from .enums import InputState\n'
+                        '    detector = UniversalDetector(')
+    write(init, text)
+
+
 def bundle_addons(kodi, pm4k, modules):
     step('addons: bundling PM4K, its Python modules and service.pm4ktv')
     bundled = []
@@ -260,6 +301,7 @@ def bundle_addons(kodi, pm4k, modules):
         shutil.copytree(src, os.path.join(kodi, 'addons', mod), ignore=shutil.ignore_patterns('*.pyc', '__pycache__'))
         bundled.append(mod)
 
+    lazy_chardet(os.path.join(kodi, 'addons'))
     shutil.copytree(os.path.join(ROOT, 'addons', 'service.pm4ktv'), os.path.join(kodi, 'addons', 'service.pm4ktv'))
     bundled.append('service.pm4ktv')
 

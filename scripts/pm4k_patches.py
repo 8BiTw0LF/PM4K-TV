@@ -522,6 +522,27 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n"
                           "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n", w)
         return t
+    # Speed: PM4K's own background service only does kiosk start and PM4K's
+    # self-update, both off in PM4K TV, but it imports all of PM4K at every
+    # start while the app itself is starting. Not started any more.
+    edit('addon.xml', lambda t, w: _replace_once(
+        t, '    <extension point="xbmc.service" library="service.py" />\n', '', w))
+
+    # Speed: the subtitle "Native languages" list was built from the full ISO
+    # 639 table at every start (~0.5 s on a Chromecast with Google TV). It is
+    # computed here, at build time.
+    def native_languages(t, w):
+        import sys as _sys
+        _sys.path.insert(0, os.path.join(pm4k_dir, 'lib', '_included_packages'))
+        try:
+            from iso639 import languages
+            langs = [(b, a) for a, b in sorted([(l.name, l.part2t) for l in languages if l.part1])]
+        finally:
+            _sys.path.pop(0)
+        return _replace_once(t, "                    [(b, a) for a, b in sorted([(l.name, l.part2t) for l in languages if l.part1])]",
+                             "                    {!r}  # PM4K TV: precomputed".format(langs), w)
+    edit('lib/windows/settings.py', native_languages)
+
     # Speed: T() asked Kodi for every PM4K text (ADDON.getLocalizedString, ~2 ms
     # each on a Chromecast with Google TV; 335 of them just to import the
     # settings at start-up). PM4K TV only has English, so the texts are put in
