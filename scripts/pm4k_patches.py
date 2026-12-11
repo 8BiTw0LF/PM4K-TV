@@ -327,8 +327,11 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
 
     # Files PM4K TV adds to PM4K (pm4k/ in this repo).
     extra = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'pm4k')
-    for root, _, files in os.walk(extra):
+    for root, dirs, files in os.walk(extra):
+        dirs[:] = [d for d in dirs if d != '__pycache__']
         for name in files:
+            if name.endswith('.pyc'):
+                continue
             src = os.path.join(root, name)
             dst = os.path.join(pm4k_dir, os.path.relpath(src, extra))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
