@@ -38,3 +38,16 @@ cgitb.py
 xdrlib.py
 aifc.py
 sunau.py
+# not used by Kodi, PM4K or its modules (checked with grep), 0.6 MB
+unittest
+tomllib
+zipapp.py
+webbrowser.py
+pdb.py
+bdb.py
+wave.py
+uu.py
+tty.py
+pty.py
+tabnanny.py
+pyclbr.py

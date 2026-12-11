@@ -525,6 +525,34 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n"
                           "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n", w)
         return t
+    # Screen timing: '[PM4K TV screen]' lines with the time from a window being
+    # created to its first set-up being done (Settings -> System -> Show
+    # start-up measurement lists them).
+    def kodigui_timing(t, w):
+        t = _replace_once(t, "    def __init__(self):\n        self.isOpen = True\n",
+                          "    def __init__(self):\n        self.isOpen = True\n"
+                          "        self._pm4ktv_t0 = time.time()  # PM4K TV: screen timing\n", w)
+        t = _replace_once(t, "                if hasattr(self, \"onFirstInit\"):\n                    self.onFirstInit()\n                self.finishedInit = True\n",
+                          "                if hasattr(self, \"onFirstInit\"):\n                    self.onFirstInit()\n                self.finishedInit = True\n"
+                          "                _pm4ktv_screen(self)\n", w)
+        t = _replace_once(t, "            plexapp.util.APP.on('close.dialogs', self.onCloseSignal)\n            self.onFirstInit()\n",
+                          "            plexapp.util.APP.on('close.dialogs', self.onCloseSignal)\n            self.onFirstInit()\n"
+                          "            _pm4ktv_screen(self)\n", w)
+        t = _replace_once(t, "\nLAST_BG_URL = None\n",
+                          "\ndef _pm4ktv_screen(win):\n"
+                          "    try:\n"
+                          "        t0 = getattr(win, '_pm4ktv_t0', None)\n"
+                          "        if t0:\n"
+                          "            xbmc.log('[PM4K TV screen] {:6.2f}s  {}'.format(time.time() - t0, win.__class__.__name__),\n"
+                          "                     xbmc.LOGINFO)\n"
+                          "    except Exception:\n"
+                          "        pass\n\n"
+                          "\nLAST_BG_URL = None\n", w)
+        if '\nimport time\n' not in t:
+            t = _replace_once(t, "\nimport threading\n", "\nimport threading\nimport time\n", w)
+        return t
+    edit('lib/windows/kodigui.py', kodigui_timing)
+
     # Speed: PM4K's own background service only does kiosk start and PM4K's
     # self-update, both off in PM4K TV, but it imports all of PM4K at every
     # start while the app itself is starting. Not started any more.

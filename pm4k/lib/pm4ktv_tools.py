@@ -94,6 +94,7 @@ _SECRETS = [
     (re.compile(r'(api_key[=:"\s]+)[A-Za-z0-9]{16,}', re.I), r'\1<key>'),
     (re.compile(r'(password["\']?\s*[:=]\s*["\']?)[^"\'\s,}]+', re.I), r'\1<hidden>'),
     (re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+'), '<e-mail>'),
+    (re.compile(r'(github_pat_|ghp_|gho_)[A-Za-z0-9_]{10,}'), '<token>'),
 ]
 MAX_BYTES = 900 * 1024
 
@@ -175,6 +176,9 @@ def report_text():
         out += ['', 'Pauses (s, at s, last line before / first line after):']
         for g in sorted(gaps, reverse=True)[:10]:
             out += ['{:5.2f} @{:5.2f}  {}'.format(g[0], g[1], g[2]), '              -> {}'.format(g[3])]
+    screens = [l.split('[PM4K TV screen]', 1)[1].strip() for l in text.splitlines() if '[PM4K TV screen]' in l]
+    if screens:
+        out += ['', 'Screens (s from opening to ready, newest last):'] + screens[-25:]
     head = [l for l in text.splitlines()[:40] if 'Running on' in l or 'Starting PM4KTV' in l]
     lines = [h.split('>:', 1)[-1].strip() for h in head] + [''] + out
     if prof:
@@ -197,8 +201,40 @@ def show_report():
     xbmcgui.Dialog().textviewer('PM4K TV: start-up measurement', report_text())
 
 
-def upload_log():
+def _build_info():
+    import json
+    try:
+        with open(xbmcvfs.translatePath('special://xbmc/addons/service.pm4ktv/resources/build.json')) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _upload_github(info, data):
+    """Put the log in the private log repo; returns its short code."""
+    import base64
+    import random
     import requests
+    code = time.strftime('%Y%m%d-%H%M') + '-' + ''.join(random.choice('abcdefghjkmnpqrstuvwxyz23456789')
+                                                        for _ in range(4))
+    r = requests.put('https://api.github.com/repos/{}/contents/logs/{}.txt'.format(info['log_repo'], code),
+                     json={'message': 'log ' + code + ' (PM4K TV ' + str(info.get('version', '?')) + ')',
+                           'content': base64.b64encode(data).decode('ascii')},
+                     headers={'Authorization': 'Bearer ' + info['log_token'],
+                              'Accept': 'application/vnd.github+json'}, timeout=60)
+    r.raise_for_status()
+    return code
+
+
+def _upload_paste(data):
+    import requests
+    r = requests.post('https://paste.kodi.tv/documents', data=data, timeout=30,
+                      headers={'Content-Type': 'text/plain; charset=utf-8'})
+    r.raise_for_status()
+    return 'paste.kodi.tv/' + r.json()['key']
+
+
+def upload_log():
     text = _read_log()
     if text is None:
         xbmcgui.Dialog().ok('PM4K TV', 'No log file found.')
@@ -207,20 +243,21 @@ def upload_log():
     if len(data) > MAX_BYTES:  # keep the end: that is where the problem is
         data = data[-MAX_BYTES:]
         data = data[data.find(b'\n') + 1:]
+    info = _build_info()
     progress = xbmcgui.DialogProgressBG()
     progress.create('PM4K TV', 'Uploading log...')
     try:
-        r = requests.post('https://paste.kodi.tv/documents', data=data, timeout=30,
-                          headers={'Content-Type': 'text/plain; charset=utf-8'})
-        r.raise_for_status()
-        key = r.json()['key']
+        if info.get('log_token') and info.get('log_repo'):
+            code = _upload_github(info, data)
+        else:
+            code = _upload_paste(data)
     except Exception as e:
         progress.close()
         xbmcgui.Dialog().ok('PM4K TV', 'Upload failed:\n{}'.format(e))
         return
     progress.close()
-    xbmc.log('[PM4K TV] log uploaded: https://paste.kodi.tv/{}'.format(key), xbmc.LOGINFO)
-    xbmcgui.Dialog().ok('PM4K TV', 'Log uploaded. Pass on this code:  [B][COLOR FFFF8A1F]{}[/COLOR][/B]'.format(key))
+    xbmc.log('[PM4K TV] log uploaded: {}'.format(code), xbmc.LOGINFO)
+    xbmcgui.Dialog().ok('PM4K TV', 'Log uploaded. Pass on this code:  [B][COLOR FFFF8A1F]{}[/COLOR][/B]'.format(code))
 
 
 # -- import timing (only for a measured start) -------------------------------

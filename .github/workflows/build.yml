@@ -91,6 +91,7 @@ jobs:
         env:
           PM4KTV_VERSION: ${{ needs.meta.outputs.version }}
           PM4KTV_TMDB_KEY: ${{ secrets.PM4KTV_TMDB_KEY }}
+          PM4KTV_LOG_TOKEN: ${{ secrets.PM4KTV_LOG_TOKEN }}
         run: python3 scripts/prepare.py --kodi "$SRC/kodi" --pm4k "$SRC/pm4k" --modules "$SRC/repo-scripts"
 
       - name: Depends cache key

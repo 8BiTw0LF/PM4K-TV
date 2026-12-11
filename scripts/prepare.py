@@ -282,6 +282,12 @@ def bundle_addons(kodi, pm4k, modules):
 
     dst = os.path.join(kodi, 'addons', 'script.plexmod')
     shutil.copytree(pm4k, dst, ignore=shutil.ignore_patterns('.git', '.github', '*.pyc', '__pycache__'))
+    # Size: PM4K's own tests, and translations Kodi never loads (the app is English only).
+    shutil.rmtree(os.path.join(dst, 'tests'), ignore_errors=True)
+    lang = os.path.join(dst, 'resources', 'language')
+    for d in os.listdir(lang):
+        if d != 'resource.language.en_gb':
+            shutil.rmtree(os.path.join(lang, d))
     bundled.append('script.plexmod')
     step('addons: PM4K TV changes to PM4K (scripts/pm4k_patches.py)')
     try:
@@ -474,8 +480,13 @@ def android_integration(kodi, version):
         'repo': '8BiTw0LF/PM4K-TV',
         # TMDb key for the weighted-rating sort (repo secret PM4KTV_TMDB_KEY)
         'tmdb_key': os.environ.get('PM4KTV_TMDB_KEY', '').strip(),
+        # Upload log -> private GitHub repo (secret PM4KTV_LOG_TOKEN: fine-grained
+        # token, Contents read/write on that one repo only)
+        'log_repo': '8BiTw0LF/PM4K-TV-logs',
+        'log_token': os.environ.get('PM4KTV_LOG_TOKEN', '').strip(),
     }
     step('service.pm4ktv: TMDb key ' + ('present' if info['tmdb_key'] else 'MISSING (no weighted sort)'))
+    step('service.pm4ktv: log token ' + ('present' if info['log_token'] else 'MISSING (Upload log uses paste.kodi.tv)'))
     res = os.path.join(kodi, 'addons', 'service.pm4ktv', 'resources')
     os.makedirs(res, exist_ok=True)
     write(os.path.join(res, 'build.json'), json.dumps(info, indent=2) + '\n')
