@@ -11,11 +11,11 @@ as the only user interface.
 
 | | Downloader code | Direct link |
 |---|---|---|
-| **Google TV, Chromecast, Onn, Fire TV and most other TV boxes** (32-bit) | **`3140476`** | [pm4k-tv-armeabi-v7a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk) |
-| **Nvidia Shield and new 64-bit devices** (64-bit) | **`2084194`** | [pm4k-tv-arm64-v8a.apk](https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk) |
+| **Google TV, Chromecast, Onn, Fire TV and most other TV boxes** (32-bit) | **`7075400`** | [pm4k-tv-armeabi-v7a.apk](https://raw.githubusercontent.com/8BiTw0LF/PM4K-TV/downloads/pm4k-tv-armeabi-v7a.apk) |
+| **Nvidia Shield and new 64-bit devices** (64-bit) | **`7736199`** | [pm4k-tv-arm64-v8a.apk](https://raw.githubusercontent.com/8BiTw0LF/PM4K-TV/downloads/pm4k-tv-arm64-v8a.apk) |
 
 Open the **Downloader** app on your TV, type the code, install. Not sure? Use
-**3140476**: it runs on every device. Details: [Install](#install).
+**7075400**: it runs on every device. Details: [Install](#install).
 
 ## What you get
 
@@ -44,8 +44,8 @@ The app opens straight into PM4K and plays through Kodi's player, which gives yo
 
 | Device | Downloader code |
 |---|---|
-| **Google TV** (Chromecast with Google TV, Google TV Streamer, Onn), **Fire TV**, most Android TV boxes and TVs | **`3140476`** |
-| **Nvidia Shield** and newer devices with a 64-bit system | **`2084194`** |
+| **Google TV** (Chromecast with Google TV, Google TV Streamer, Onn), **Fire TV**, most Android TV boxes and TVs | **`7075400`** |
+| **Nvidia Shield** and newer devices with a 64-bit system | **`7736199`** |
 
 The codes always point to the newest release.
 
@@ -53,8 +53,8 @@ The codes always point to the newest release.
 
 | Device | APK |
 |---|---|
-| 64-bit (arm64-v8a) | https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-arm64-v8a.apk |
-| 32-bit (armeabi-v7a), runs everywhere | https://github.com/8BiTw0LF/PM4K-TV/releases/latest/download/pm4k-tv-armeabi-v7a.apk |
+| 64-bit (arm64-v8a) | https://raw.githubusercontent.com/8BiTw0LF/PM4K-TV/downloads/pm4k-tv-arm64-v8a.apk |
+| 32-bit (armeabi-v7a), runs everywhere | https://raw.githubusercontent.com/8BiTw0LF/PM4K-TV/downloads/pm4k-tv-armeabi-v7a.apk |
 
 Almost all Google TV and Android TV devices run a 32-bit system, even on a 64-bit
 chip, and cannot install the 64-bit APK ("App not installed"). The 32-bit APK runs
