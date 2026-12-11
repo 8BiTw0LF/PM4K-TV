@@ -31,26 +31,11 @@ def mark(name, once=True):
     if once and name in _marks:
         return
     _marks.add(name)
-    up = _app_uptime()
-    xbmc.log('[PM4K TV timing] {:6.2f}s  {}{}'.format(
-        time.time() - T0, name, '  (app running {:.2f}s)'.format(up) if up is not None else ''), xbmc.LOGINFO)
+    xbmc.log('[PM4K TV timing] {:6.2f}s  {}'.format(time.time() - T0, name), xbmc.LOGINFO)
     if name == 'PM4K modules loaded':
         imports_done()
     if name == 'home ready':
         stop_profile()
-
-
-def _app_uptime():
-    """Seconds since the app's process started (Linux /proc), so the time
-    before PM4K (Android, Kodi, Python) shows up too."""
-    try:
-        with open('/proc/self/stat') as f:
-            start_ticks = int(f.read().rsplit(')', 1)[1].split()[19])
-        with open('/proc/uptime') as f:
-            uptime = float(f.read().split()[0])
-        return uptime - start_ticks / float(os.sysconf('SC_CLK_TCK'))
-    except Exception:
-        return None
 
 
 # -- profiling -----------------------------------------------------------------
@@ -142,13 +127,31 @@ def _read_log(only_last_start=True):
     return '\n'.join(l for l in text.splitlines() if not _NOISE.search(l))
 
 
+def _stamp(line):
+    try:
+        import datetime
+        return datetime.datetime.strptime(line[:23], '%Y-%m-%d %H:%M:%S.%f').timestamp()
+    except Exception:
+        return None
+
+
 def report_text():
     """The measurement in short: timing marks, slowest functions, errors."""
     text = _read_log() or ''
     out, prof = [], []
+    start = None
     for line in text.splitlines():
+        ts = _stamp(line)
+        if start is None and 'Starting PM4KTV' in line:
+            start = ts
+            out.append('  0.00s  app started (Kodi)')
+        elif start is not None and ts is not None and 'Running the application' in line:
+            out.append('{:6.2f}s  Kodi ready'.format(ts - start))
         if '[PM4K TV timing]' in line:
-            out.append(line.split('[PM4K TV timing]', 1)[1].strip())
+            mark_text = line.split('[PM4K TV timing]', 1)[1].strip()
+            if start is not None and ts is not None:
+                mark_text = '{:6.2f}s  {}'.format(ts - start, mark_text.split('s', 1)[1].strip())
+            out.append(mark_text)
         elif '[PM4K TV profile]' in line:
             prof.append(line.split('[PM4K TV profile]', 1)[1].rstrip())
         elif ' error <' in line or 'Traceback' in line:
@@ -158,12 +161,12 @@ def report_text():
     if prof:
         imports = [p.strip() for p in prof if p.strip().startswith('import ')]
         if imports:
-            lines += ['', 'Slowest imports:'] + imports[:12]
+            lines += ['', 'Slowest imports (own time):'] + imports[:16]
         lines += ['', 'Slowest functions (cumulative s):']
         for p in prof:
             parts = p.split()
             # pstats rows: ncalls tottime percall cumtime percall filename:lineno(function)
-            if len(parts) >= 6 and parts[3].replace('.', '', 1).isdigit():
+            if len(parts) >= 6 and parts[3].replace('.', '', 1).isdigit() and (':' in parts[5] or '{' in parts[5]):
                 where = parts[5].split('/')[-1] if '/' in parts[5] else parts[5]
                 lines.append('{:>8} {}'.format(parts[3], where[:90]))
     else:
@@ -215,29 +218,39 @@ def _profiling_requested():
 
 
 def _time_imports():
-    """Time every top-level import PM4K does until its modules are loaded."""
+    """Time PM4K's imports like python -X importtime: the time each module
+    takes on its own (its sub-imports subtracted)."""
     import builtins
     real = builtins.__import__
-    depth = [0]
+    stack = []
+    own = {}
 
     def timed(name, globals=None, locals=None, fromlist=(), level=0):
-        if depth[0]:
-            return real(name, globals, locals, fromlist, level)
-        depth[0] += 1
+        label = name
+        if level and globals:
+            pkg = globals.get('__package__') or ''
+            label = '{}.{}'.format(pkg, name) if name else pkg
+        if fromlist and not level and name in ('lib', 'lib.windows'):
+            label = '{}.{}'.format(name, ','.join(fromlist))
+        stack.append(0.0)
         t = time.time()
         try:
             return real(name, globals, locals, fromlist, level)
         finally:
-            depth[0] -= 1
             dt = time.time() - t
-            if dt > 0.03:
-                _imports.append((dt, name if not level else '.' * level + name))
+            children = stack.pop()
+            if stack:
+                stack[-1] += dt
+            own[label] = own.get(label, 0.0) + dt - children
 
     builtins.__import__ = timed
 
     def restore():
         builtins.__import__ = real
-        for dt, name in sorted(_imports, reverse=True)[:25]:
+        _imports.extend((dt, n) for n, dt in own.items())
+        total = sum(own.values())
+        xbmc.log('[PM4K TV profile] import {:6.3f}s TOTAL'.format(total), xbmc.LOGINFO)
+        for dt, name in sorted(_imports, reverse=True)[:30]:
             xbmc.log('[PM4K TV profile] import {:6.3f}s {}'.format(dt, name), xbmc.LOGINFO)
     return restore
 
