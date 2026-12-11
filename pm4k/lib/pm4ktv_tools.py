@@ -80,6 +80,8 @@ def stop_profile():
     try:
         from lib import util
         util.setSetting('pm4ktv_profile', False)
+        xbmc.executeJSONRPC('{"jsonrpc":"2.0","id":1,"method":"Settings.SetSettingValue",'
+                            '"params":{"setting":"debug.showloginfo","value":false}}')
     except Exception:
         pass
 
@@ -156,6 +158,23 @@ def report_text():
             prof.append(line.split('[PM4K TV profile]', 1)[1].rstrip())
         elif ' error <' in line or 'Traceback' in line:
             out.append('ERROR ' + line.split('>:', 1)[-1].strip()[:150])
+    # Pauses: where nothing was logged for a while between app start and
+    # 'home ready' (with Kodi's detailed log on, that shows Kodi's slow steps).
+    gaps, prev, prev_line = [], None, ''
+    for line in text.splitlines():
+        ts = _stamp(line)
+        if ts is None:
+            continue
+        if prev is not None and ts - prev > 0.25 and start is not None:
+            gaps.append((ts - prev, prev - start, prev_line.split('>:', 1)[-1].strip()[:110],
+                         line.split('>:', 1)[-1].strip()[:110]))
+        prev, prev_line = ts, line
+        if '[PM4K TV timing]' in line and 'home ready' in line:
+            break
+    if gaps:
+        out += ['', 'Pauses (s, at s, last line before / first line after):']
+        for g in sorted(gaps, reverse=True)[:10]:
+            out += ['{:5.2f} @{:5.2f}  {}'.format(g[0], g[1], g[2]), '              -> {}'.format(g[3])]
     head = [l for l in text.splitlines()[:40] if 'Running on' in l or 'Starting PM4KTV' in l]
     lines = [h.split('>:', 1)[-1].strip() for h in head] + [''] + out
     if prof:
