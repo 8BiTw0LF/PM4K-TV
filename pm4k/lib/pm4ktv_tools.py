@@ -7,9 +7,8 @@ PM4K TV troubleshooting tools.
 - profiling: with the "Measure start-up speed" setting on, the next start is
   run under cProfile until the Home screen has its content; the 40 slowest
   functions are written to the log, then the setting switches itself off.
-- upload_log(): uploads the log (tokens, passwords and e-mail addresses
-  removed) to paste.kodi.tv, the service Kodi's own log uploader uses, and
-  shows the short code to pass on.
+- show_report(): the measurement, screen timings and errors on the TV, to
+  photograph and pass on.
 """
 from __future__ import absolute_import
 
@@ -96,7 +95,6 @@ _SECRETS = [
     (re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+'), '<e-mail>'),
     (re.compile(r'(github_pat_|ghp_|gho_)[A-Za-z0-9_]{10,}'), '<token>'),
 ]
-MAX_BYTES = 900 * 1024
 
 
 def _log_file():
@@ -199,65 +197,6 @@ def report_text():
 
 def show_report():
     xbmcgui.Dialog().textviewer('PM4K TV: start-up measurement', report_text())
-
-
-def _build_info():
-    import json
-    try:
-        with open(xbmcvfs.translatePath('special://xbmc/addons/service.pm4ktv/resources/build.json')) as f:
-            return json.load(f)
-    except Exception:
-        return {}
-
-
-def _upload_github(info, data):
-    """Put the log in the private log repo; returns its short code."""
-    import base64
-    import random
-    import requests
-    code = time.strftime('%Y%m%d-%H%M') + '-' + ''.join(random.choice('abcdefghjkmnpqrstuvwxyz23456789')
-                                                        for _ in range(4))
-    r = requests.put('https://api.github.com/repos/{}/contents/logs/{}.txt'.format(info['log_repo'], code),
-                     json={'message': 'log ' + code + ' (PM4K TV ' + str(info.get('version', '?')) + ')',
-                           'content': base64.b64encode(data).decode('ascii')},
-                     headers={'Authorization': 'Bearer ' + info['log_token'],
-                              'Accept': 'application/vnd.github+json'}, timeout=60)
-    r.raise_for_status()
-    return code
-
-
-def _upload_paste(data):
-    import requests
-    r = requests.post('https://paste.kodi.tv/documents', data=data, timeout=30,
-                      headers={'Content-Type': 'text/plain; charset=utf-8'})
-    r.raise_for_status()
-    return 'paste.kodi.tv/' + r.json()['key']
-
-
-def upload_log():
-    text = _read_log()
-    if text is None:
-        xbmcgui.Dialog().ok('PM4K TV', 'No log file found.')
-        return
-    data = text.encode('utf-8')
-    if len(data) > MAX_BYTES:  # keep the end: that is where the problem is
-        data = data[-MAX_BYTES:]
-        data = data[data.find(b'\n') + 1:]
-    info = _build_info()
-    progress = xbmcgui.DialogProgressBG()
-    progress.create('PM4K TV', 'Uploading log...')
-    try:
-        if info.get('log_token') and info.get('log_repo'):
-            code = _upload_github(info, data)
-        else:
-            code = _upload_paste(data)
-    except Exception as e:
-        progress.close()
-        xbmcgui.Dialog().ok('PM4K TV', 'Upload failed:\n{}'.format(e))
-        return
-    progress.close()
-    xbmc.log('[PM4K TV] log uploaded: {}'.format(code), xbmc.LOGINFO)
-    xbmcgui.Dialog().ok('PM4K TV', 'Log uploaded. Pass on this code:  [B][COLOR FFFF8A1F]{}[/COLOR][/B]'.format(code))
 
 
 # -- import timing (only for a measured start) -------------------------------

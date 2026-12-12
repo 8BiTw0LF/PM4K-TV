@@ -416,9 +416,6 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "                PM4KTVActionSetting('pm4ktv_show_report', 'Show start-up measurement', 'show_report').description(\n"
                           "                    'Shows the result of Measure start-up speed: how long each step took and the '\n"
                           "                    'slowest parts. Take photos of it and pass them on.'),\n"
-                          "                PM4KTVActionSetting('pm4ktv_upload_log', 'Upload log', 'upload_log').description(\n"
-                          "                    'Uploads the log (sign-in tokens, passwords and e-mail addresses removed) and '\n"
-                          "                    'shows a short code to pass on when reporting a problem.'),\n"
                           "                PM4KTVProfileSetting('pm4ktv_profile', 'Measure start-up speed', False).description(\n"
                           "                    'Measures where the time goes during the next start of the app and writes it '\n"
                           "                    'to the log, then turns itself off. Use Upload log afterwards.'),\n", w)
