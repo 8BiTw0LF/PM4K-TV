@@ -409,36 +409,6 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "                    '6 hours. Only for episodes that have an intro marker.'\n"
                           "                ),\n"
                           "                BoolUserSetting(\n                    'auto_skip_credits', T(32526, 'Auto Skip Credits'), False\n", w)
-        # Troubleshooting entries at the top of System (PM4K TV). Not in About:
-        # PM4K's About list can't be focused.
-        t = _replace_once(t, "            T(33600, 'System'), (\n",
-                          "            T(33600, 'System'), (\n"
-                          "                PM4KTVActionSetting('pm4ktv_show_report', 'Show start-up measurement', 'show_report').description(\n"
-                          "                    'Shows the result of Measure start-up speed: how long each step took and the '\n"
-                          "                    'slowest parts. Take photos of it and pass them on.'),\n"
-                          "                PM4KTVProfileSetting('pm4ktv_profile', 'Measure start-up speed', False).description(\n"
-                          "                    'Measures where the time goes during the next start of the app and writes it '\n"
-                          "                    'to the log, then turns itself off. Use Upload log afterwards.'),\n", w)
-        t = _replace_once(t, "\n\nclass InfoSetting(BasicSetting):",
-                          "\n\nclass PM4KTVProfileSetting(BoolSetting):\n"
-                          "    def set(self, val, skip_get=False):\n"
-                          "        BoolSetting.set(self, val, skip_get)\n"
-                          "        # Kodi's detailed log for the measured start (shows Kodi's own steps)\n"
-                          "        _pm4ktv_kodi_set('debug.showloginfo', bool(val))\n"
-                          "\n\nclass PM4KTVActionSetting(BasicSetting):\n"
-                          "    type = 'BUTTON'\n\n"
-                          "    def __init__(self, ID, label, action):\n"
-                          "        BasicSetting.__init__(self, ID, label, None)\n"
-                          "        self.action = action\n\n"
-                          "    def valueLabel(self):\n"
-                          "        return ''\n\n"
-                          "    def run(self):\n"
-                          "        from lib import pm4ktv_tools\n"
-                          "        getattr(pm4ktv_tools, self.action)()\n"
-                          "\n\nclass InfoSetting(BasicSetting):", w)
-        t = _replace_once(t, "        elif setting.type == 'BUTTON':\n            self.buttonDialog(mli, setting)\n",
-                          "        elif setting.type == 'BUTTON':\n"
-                          "            setting.run() if hasattr(setting, 'run') else self.buttonDialog(mli, setting)\n", w)
         # Turning passthrough on/off shows/hides the per-format switches.
         t = _replace_once(t, "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n",
                           "        mli.setProperty('checkbox.checked', setting.get() and '1' or '')\n"
@@ -522,34 +492,6 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "        util.DEBUG_LOG(\"SeekDialog: Closing\")\n"
                           "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n", w)
         return t
-    # Screen timing: '[PM4K TV screen]' lines with the time from a window being
-    # created to its first set-up being done (Settings -> System -> Show
-    # start-up measurement lists them).
-    def kodigui_timing(t, w):
-        t = _replace_once(t, "    def __init__(self):\n        self.isOpen = True\n",
-                          "    def __init__(self):\n        self.isOpen = True\n"
-                          "        self._pm4ktv_t0 = time.time()  # PM4K TV: screen timing\n", w)
-        t = _replace_once(t, "                if hasattr(self, \"onFirstInit\"):\n                    self.onFirstInit()\n                self.finishedInit = True\n",
-                          "                if hasattr(self, \"onFirstInit\"):\n                    self.onFirstInit()\n                self.finishedInit = True\n"
-                          "                _pm4ktv_screen(self)\n", w)
-        t = _replace_once(t, "            plexapp.util.APP.on('close.dialogs', self.onCloseSignal)\n            self.onFirstInit()\n",
-                          "            plexapp.util.APP.on('close.dialogs', self.onCloseSignal)\n            self.onFirstInit()\n"
-                          "            _pm4ktv_screen(self)\n", w)
-        t = _replace_once(t, "\nLAST_BG_URL = None\n",
-                          "\ndef _pm4ktv_screen(win):\n"
-                          "    try:\n"
-                          "        t0 = getattr(win, '_pm4ktv_t0', None)\n"
-                          "        if t0:\n"
-                          "            xbmc.log('[PM4K TV screen] {:6.2f}s  {}'.format(time.time() - t0, win.__class__.__name__),\n"
-                          "                     xbmc.LOGINFO)\n"
-                          "    except Exception:\n"
-                          "        pass\n\n"
-                          "\nLAST_BG_URL = None\n", w)
-        if '\nimport time\n' not in t:
-            t = _replace_once(t, "\nimport threading\n", "\nimport threading\nimport time\n", w)
-        return t
-    edit('lib/windows/kodigui.py', kodigui_timing)
-
     # Speed: PM4K's own background service only does kiosk start and PM4K's
     # self-update, both off in PM4K TV, but it imports all of PM4K at every
     # start while the app itself is starting. Not started any more.
@@ -609,43 +551,6 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "    if not addonSettings.debug and not _pm4ktv_kodi_debug():  # PM4K TV\n", w)
         return t
     edit('lib/logging.py', logging_py)
-
-    # Troubleshooting: start-up timing marks, optional profiling, log upload
-    # (pm4k/lib/pm4ktv_tools.py).
-    def default_py(t, w):
-        t = _replace_once(t, "from __future__ import absolute_import\n",
-                          "from __future__ import absolute_import\n"
-                          "from lib import pm4ktv_tools  # PM4K TV: start-up timing (first, for the start time)\n", w)
-        t = _replace_once(t, "                from lib import main\n",
-                          "                from lib import main\n"
-                          "                pm4ktv_tools.mark('PM4K modules loaded')\n", w)
-        return t
-    edit('default.py', default_py)
-
-    def main_py(t, w):
-        t = _replace_once(t, "            render_templates(force=force_render)\n",
-                          "            render_templates(force=force_render)\n"
-                          "        from lib import pm4ktv_tools\n"
-                          "        pm4ktv_tools.mark('templates ready')\n", w)
-        t = _replace_once(t, "    util.DEBUG_LOG('[ STARTED: {0} ----",
-                          "    from lib import pm4ktv_tools\n"
-                          "    pm4ktv_tools.start_profile()\n"
-                          "    util.DEBUG_LOG('[ STARTED: {0} ----", w)
-        t = _replace_once(t, "            if plex.init(local=util.getSetting('local_mode', False)):\n",
-                          "            if plex.init(local=util.getSetting('local_mode', False)):\n"
-                          "                pm4ktv_tools.mark('signed in, server selected')\n", w)
-        return t
-    edit('lib/main.py', main_py)
-
-    def home_ready(t, w):
-        return _replace_once(t, "            self.setBoolProperty('loading.content', False)\n\n"
-                                "            on_home = self.lastSection and self.lastSection.key is None\n",
-                             "            self.setBoolProperty('loading.content', False)\n"
-                             "            if is_home:  # PM4K TV\n"
-                             "                from lib import pm4ktv_tools\n"
-                             "                pm4ktv_tools.mark('home ready')\n\n"
-                             "            on_home = self.lastSection and self.lastSection.key is None\n", w)
-    edit('lib/windows/home.py', home_ready)
 
     def seekdialog_intro(t, w):
         t = _replace_once(t, "                    self.autoSkipIntro = (self.bingeMode and not firstEp) or pbs.auto_skip_intro\n",

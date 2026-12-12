@@ -1,0 +1,31 @@
+# Run by hand (Actions -> "Remove old releases" -> Run workflow): deletes every
+# release and tag except the current version in VERSION.
+name: Remove old releases
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete releases and tags older than VERSION
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          keep="v$(tr -d '[:space:]' < VERSION)"
+          echo "Keeping $keep"
+          gh release list --limit 200 --json tagName -q '.[].tagName' | while read -r tag; do
+            [ "$tag" = "$keep" ] && continue
+            echo "Deleting release and tag $tag"
+            gh release delete "$tag" --yes --cleanup-tag
+          done
+          git ls-remote --tags origin | awk '{print $2}' | sed 's#refs/tags/##' | grep -v '\^{}' | while read -r tag; do
+            [ "$tag" = "$keep" ] && continue
+            echo "Deleting leftover tag $tag"
+            git push origin ":refs/tags/$tag" || true
+          done

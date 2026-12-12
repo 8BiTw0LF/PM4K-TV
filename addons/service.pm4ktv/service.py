@@ -315,6 +315,10 @@ def check_for_update(monitor, manual=False):
 
 def main():
     monitor = xbmc.Monitor()
+    # Kodi's detailed log has no switch in the app; make sure it is off (the
+    # start-up measurement of the 0.1 test versions could leave it on).
+    xbmc.executeJSONRPC('{"jsonrpc":"2.0","id":1,"method":"Settings.SetSettingValue",'
+                        '"params":{"setting":"debug.showloginfo","value":false}}')
     guard = KioskGuard()
     GUARD[0] = guard
     updates = bool(BUILD.get('package')) and xbmc.getCondVisibility('System.Platform.Android')
