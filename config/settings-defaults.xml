@@ -20,6 +20,9 @@
   <setting id="services.zeroconf">false</setting>
   <setting id="services.esenabled">false</setting>
 
+  <!-- 24-hour clock and day-month-year dates (Kodi's own default is US format). -->
+  <setting id="locale.country">Central Europe</setting>
+
   <!-- No UI click sounds (keeps the audio sink idle in menus). -->
   <setting id="audiooutput.guisoundmode">0</setting>
 

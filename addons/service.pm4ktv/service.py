@@ -61,8 +61,8 @@ BUILD = load_build_info()
 # quits instead of showing Kodi Home.
 
 KIOSK_GRACE = 3          # seconds PM4K may be gone (it restarts itself after a self-update)
-KIOSK_START_TIMEOUT = 45
-EXIT_TIMEOUT = 6         # seconds PM4K may take to shut down after Exit # seconds to wait for PM4K's first start
+KIOSK_START_TIMEOUT = 45 # seconds to wait for PM4K's first start
+EXIT_TIMEOUT = 6         # seconds PM4K may take to shut down after Exit
 
 
 def pm4k_active():

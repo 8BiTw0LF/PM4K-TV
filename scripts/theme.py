@@ -37,7 +37,15 @@ RGB_MAP = {
     '555555': '4A2690',
     '595959': '4A2690',
     '666666': '5A3A94',
+    '222222': '1F0B42',
+    '323232': '261048',   # option dialogs
+    '606060': '5A3A94',
+    '777777': '7A5FB0',
     '999999': 'B0A4C6',   # secondary text: grey -> lavender
+    '9B9B9B': 'B0A4C6',
+    'A0A0A0': 'B0A4C6',
+    'AAAAAA': 'B0A4C6',
+    'BBBBBB': 'C9BFDB',
 }
 # Translucent black overlays become translucent deep purple.
 OVERLAY_RGB = ('000000', '0C0420')
@@ -60,6 +68,41 @@ def _map_colour(m):
     if rgb == OVERLAY_RGB[0] and alpha.upper() not in ('FF', '00'):
         return alpha + OVERLAY_RGB[1]
     return m.group(0)
+
+
+def _templates(pm4k):
+    tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates')
+    return sorted(glob.glob(os.path.join(tdir, '**/*.tpl'), recursive=True))
+
+
+def _media(pm4k, *parts):
+    return os.path.join(pm4k, 'resources/skins/Main/media/script.plex', *parts)
+
+
+def _edit(path, change):
+    """Rewrite a text file with change(text); returns True when it changed."""
+    with open(path, encoding='utf-8') as f:
+        text = f.read()
+    new = change(text)
+    if new != text:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(new)
+    return new != text
+
+
+def _shape(size, radius, corners=(True, True, True, True)):
+    """Antialiased rounded rectangle as an 'L' mask. corners: tl, tr, br, bl."""
+    s = 4
+    w, h = size
+    im = Image.new('L', (w * s, h * s), 0)
+    ImageDraw.Draw(im).rounded_rectangle([0, 0, w * s - 1, h * s - 1], radius=radius * s, fill=255, corners=corners)
+    return im.resize((w, h), Image.LANCZOS)
+
+
+def _save_white(mask, path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    white = Image.new('L', mask.size, 255)
+    Image.merge('RGBA', (white, white, white, mask)).save(path, optimize=True)
 
 
 PANEL_BLACK = ('colordiffuse="FF000000">script.plex/white-square.png', 'colordiffuse="FF12062A">script.plex/white-square.png')
@@ -121,25 +164,17 @@ def recolour_images(pm4k):
 
 
 # Rounded corners for library images. Kodi's diffuse texture multiplies the
-# image's alpha by the mask, and the mask stretches with the control, so each
-# aspect ratio gets its own mask with a radius that looks the same on screen.
-MASKS = {
-    'pm4ktv-round-poster.png': (244, 361),
-    'pm4ktv-round-16x9.png': (356, 200),
-    'pm4ktv-round-square.png': (244, 244),
-}
-RADIUS = 14  # px at the size above
+# image's alpha by the mask and stretches the mask to the control, so every
+# control size gets its own mask: that way all corners have the same radius.
+RADIUS = 14
 
 
-def make_masks(pm4k):
-    out = os.path.join(pm4k, 'resources/skins/Main/media/script.plex/masks')
-    os.makedirs(out, exist_ok=True)
-    for name, (w, h) in MASKS.items():
-        s = 4
-        im = Image.new('L', (w * s, h * s), 0)
-        ImageDraw.Draw(im).rounded_rectangle([0, 0, w * s - 1, h * s - 1], radius=RADIUS * s, fill=255)
-        im = im.resize((w, h), Image.LANCZOS)
-        Image.merge('RGBA', (Image.new('L', (w, h), 255),) * 3 + (im,)).save(os.path.join(out, name), optimize=True)
+def _mask(pm4k, w, h, corners=(True, True, True, True)):
+    name = 'pm4ktv-round-{}x{}{}.png'.format(int(round(w)), int(round(h)), '' if all(corners) else '-top')
+    path = _media(pm4k, 'masks', name)
+    if not os.path.exists(path):
+        _save_white(_shape((int(round(w)), int(round(h))), RADIUS, corners), path)
+    return 'script.plex/masks/' + name
 
 
 IMAGE_CONTROL = re.compile(r'<control type="image"[^>]*>.*?</control>', re.S)
@@ -147,92 +182,119 @@ ARTWORK = re.compile(r'<texture([^>]*)>(\$INFO\[(?:(?:Container\(\d+\)\.)?ListIt
 SIZE = re.compile(r'<(width|height)>\s*(?:\{\{\s*vscale\()?\s*([0-9.]+)')
 
 
-def _mask_for(w, h):
-    r = w / h
-    if r < 0.85:
-        return 'pm4ktv-round-poster.png'
-    if r <= 1.2:
-        return 'pm4ktv-round-square.png'
-    return 'pm4ktv-round-16x9.png'
+# The picture is cropped to fill its control (old 4:3 episodes in a 16:9 card)
+# while the mask keeps following the control, not the cropped picture.
+ASPECT = '<aspectratio>scale</aspectratio>'
+ASPECT_MASKED = '<aspectratio scalediffuse="false">scale</aspectratio>'
 
 
 PLACEHOLDER = re.compile(r'<texture([^>]*)>(script\.plex/(?:thumb_fallbacks/[^<]+|white-square\.png))</texture>')
 
 
+def _px(block):
+    """(width, height) of a control, or None when they are not plain numbers."""
+    sz = dict(SIZE.findall(block))
+    try:
+        return float(sz['width']), float(sz['height'])
+    except KeyError:
+        return None
+
+
 def round_artwork(pm4k):
     """Rounded corners for every poster, thumbnail and card in every PM4K
-    window (home hubs, libraries, seasons, episodes, pre-play, playlists...).
-    Full-screen artwork (backgrounds) and tiny icons are left alone. Masked
-    images use aspectratio stretch: with `scale` Kodi crops the image but not
-    the mask, which rounded only one side."""
-    tdir = os.path.join(pm4k, 'resources/skins/Main/1080i/templates')
-    total = 0
-    for path in glob.glob(os.path.join(tdir, '**/*.tpl'), recursive=True):
-        with open(path, encoding='utf-8') as f:
-            text = f.read()
+    window (home hubs, libraries, seasons, episodes, pre-play, playlists...),
+    and for the placeholders drawn under them. Full-screen artwork
+    (backgrounds) and tiny icons are left alone."""
+    total = [0]
 
-        def fix(m):
-            nonlocal total
-            block = m.group(0)
-            art = ARTWORK.search(block)
-            if not art or 'diffuse=' in art.group(1) or '<control type="image"' in block[1:]:
-                return block
-            sizes = dict((k, float(v)) for k, v in SIZE.findall(block))
-            w, h = sizes.get('width'), sizes.get('height')
-            if not w or not h or w >= 1000 or min(w, h) < 60:
-                return block
-            mask = _mask_for(w, h)
-            block = block.replace(art.group(0), '<texture{} diffuse="script.plex/masks/{}">{}</texture>'.format(
-                art.group(1), mask, art.group(2)), 1)
-            block = block.replace('<aspectratio>scale</aspectratio>', '<aspectratio>stretch</aspectratio>')
-            total += 1
-            return block
+    def masked(block, tex, size):
+        total[0] += 1
+        block = block.replace(tex.group(0), '<texture{} diffuse="{}">{}</texture>'.format(
+            tex.group(1), _mask(pm4k, *size), tex.group(2)), 1)
+        return block.replace(ASPECT, ASPECT_MASKED)
 
-        new = IMAGE_CONTROL.sub(fix, text)
+    def roundable(block, tex):
+        # ' diffuse=', with the space: colordiffuse is fine
+        if not tex or ' diffuse=' in tex.group(1) or '<control type="image"' in block[1:]:
+            return None
+        size = _px(block)
+        return size if size and size[0] < 1000 and min(size) >= 60 else None
 
-        # Placeholders drawn under rounded artwork (fallback posters, dark
-        # squares) get the same mask, or their square corners show around it.
-        rounded = set()
-        for m in IMAGE_CONTROL.finditer(new):
-            if 'diffuse="script.plex/masks/pm4ktv-round-' in m.group(0):
-                sz = dict(SIZE.findall(m.group(0)))
-                rounded.add((sz.get('width'), sz.get('height')))
+    for path in _templates(pm4k):
+        hub = os.path.basename(path).startswith('hub_')
 
-        def placeholder(m):
-            nonlocal total
-            block = m.group(0)
-            if '<control type="image"' in block[1:]:
-                return block
-            tex = PLACEHOLDER.search(block)
-            if not tex or ' diffuse=' in tex.group(1):
-                return block
-            sz = dict(SIZE.findall(block))
-            try:
-                w, h = float(sz.get('width')), float(sz.get('height'))
-            except (TypeError, ValueError):
-                return block
-            if w >= 1000 or min(w, h) < 60:
-                return block
-            if 'thumb_fallbacks' not in tex.group(2) and (sz.get('width'), sz.get('height')) not in rounded:
-                return block
-            total += 1
-            block = block.replace(tex.group(0), '<texture{} diffuse="script.plex/masks/{}">{}</texture>'.format(
-                tex.group(1), _mask_for(w, h), tex.group(2)), 1)
-            return block.replace('<aspectratio>scale</aspectratio>', '<aspectratio>stretch</aspectratio>')
+        def change(text):
+            rounded = set()
 
-        new = IMAGE_CONTROL.sub(placeholder, new)
-        # Grey placeholders behind hub artwork follow the same shape.
-        if os.path.basename(path).startswith('hub_'):
-            kind = 'poster' if 'poster' in path else '16x9' if 'ar16x9' in path else 'square'
-            new = re.sub(r'<texture colordiffuse="([0-9A-Fa-f]{8})">script\.plex/white-square\.png</texture>',
-                         r'<texture colordiffuse="\1" diffuse="script.plex/masks/pm4ktv-round-' + kind + r'.png">'
-                         r'script.plex/white-square.png</texture>', new)
-        if new != text:
-            with open(path, 'w', encoding='utf-8') as f:
-                f.write(new)
-    if total < 20:
-        raise RuntimeError('theme: only {} artwork images rounded, PM4K layout changed?'.format(total))
-    return total
+            def artwork(m):
+                tex = ARTWORK.search(m.group(0))
+                size = roundable(m.group(0), tex)
+                if not size:
+                    return m.group(0)
+                rounded.add(size)
+                return masked(m.group(0), tex, size)
+
+            def placeholder(m):
+                tex = PLACEHOLDER.search(m.group(0))
+                size = roundable(m.group(0), tex)
+                if not size or not (hub or 'white-square' not in tex.group(2) or size in rounded):
+                    return m.group(0)
+                return masked(m.group(0), tex, size)
+
+            return IMAGE_CONTROL.sub(placeholder, IMAGE_CONTROL.sub(artwork, text))
+
+        _edit(path, change)
+    if total[0] < 20:
+        raise RuntimeError('theme: only {} artwork images rounded, PM4K layout changed?'.format(total[0]))
+
+
+def placeholders(pm4k):
+    """PM4K's grey pictures for items without artwork, in purple."""
+    dark, light = (0x1F, 0x0B, 0x42), (0x5A, 0x3A, 0x94)
+    files = [f for f in glob.glob(_media(pm4k, 'thumb_fallbacks', '*.png')) if 'broken-photo.png' not in f]
+    if len(files) < 6:
+        raise RuntimeError('theme: PM4K placeholder images moved')
+    for path in files:
+        im = Image.open(path).convert('RGBA')
+        grey = im.convert('L')
+        bands = [grey.point([int(a + (b - a) * min(1.0, v / 190.0)) for v in range(256)]) for a, b in zip(dark, light)]
+        Image.merge('RGBA', bands + [im.getchannel('A')]).save(path, optimize=True)
+
+
+PROGRESS = re.compile(
+    r'(<visible>!String\.IsEmpty\(ListItem\.Property\(progress\)\)</visible>\s*<posx>0</posx>\s*<posy>)'
+    r'\{\{ vscale\(([0-9.]+)\) \}\}(</posy>\s*)'
+    r'<control type="image">\s*<posx>0</posx>\s*<posy>0</posy>\s*<width>([0-9.]+)</width>\s*'
+    r'<height>\{\{ vscale\(([0-9.]+)\) \}\}</height>.*?</control>\s*'
+    r'<control type="image">.*?\$INFO\[ListItem\.Property\(progress\)\].*?</control>', re.S)
+PROGRESS_LIFT = 14   # the bar floats this far above the artwork's bottom edge
+
+
+def progress_bars(pm4k):
+    """Watch progress on posters and cards: a slim rounded bar floating inside
+    the artwork, instead of a square one across its rounded bottom corners."""
+    total = [0]
+
+    def bar(m):
+        head, y, mid, w, h = m.group(1), float(m.group(2)), m.group(3), float(m.group(4)), float(m.group(5))
+        total[0] += 1
+        margin, bh = 12, 6
+        bw = int(w - 2 * margin)
+        top = '{{{{ vscale({}) }}}}'.format(y + h - PROGRESS_LIFT)
+        image = ('<control type="image"><posx>{x}</posx><posy>0</posy><width>{w}</width>'
+                 '<height>{{{{ vscale({h}) }}}}</height>{tex}</control>')
+        name = 'pm4ktv-bar-{}.png'.format(bw)
+        if not os.path.exists(_media(pm4k, 'masks', name)):
+            _save_white(_shape((bw, bh), bh / 2.0), _media(pm4k, 'masks', name))
+        return (head + top + mid
+                + image.format(x=margin, w=bw, h=bh, tex='<texture colordiffuse="CC0C0420">script.plex/masks/{}</texture>'.format(name))
+                + image.format(x=margin, w=bw, h=bh, tex='<texture colordiffuse="FF{}" diffuse="script.plex/masks/{}">'
+                               '$INFO[ListItem.Property(progress)]</texture>'.format(ACCENT, name)))
+
+    for path in _templates(pm4k):
+        _edit(path, lambda text: PROGRESS.sub(bar, text))
+    if total[0] < 10:
+        raise RuntimeError('theme: only {} progress bars found'.format(total[0]))
 
 
 def focus_ring(pm4k):
@@ -382,8 +444,7 @@ def rounded_panels(pm4k):
 
 
 
-
-def imdb_badges(pm4k):
+def score_badges(pm4k):
     """One score in the bottom-left corner of every poster (IMDb, else Rotten
     Tomatoes, TMDb, TVDb...). kodigui.ManagedListItem sets
     ListItem.Property(pm4ktv.score) to the finished badge text (pm4k_patches)."""
@@ -397,14 +458,14 @@ def imdb_badges(pm4k):
         def fix(m):
             nonlocal total
             block = m.group(0)
-            if 'pm4ktv-round-poster.png">$INFO[ListItem.Thumb]' not in block:
+            if ' diffuse="script.plex/masks/pm4ktv-round-' not in block or '>$INFO[ListItem.Thumb]</texture>' not in block:
                 return block
             sizes = dict((k, float(v)) for k, v in SIZE.findall(block))
             w, h = sizes.get('width'), sizes.get('height')
-            if not w or not h or w < 150:
+            if not w or not h or w < 150 or w / h >= 0.85:
                 return block
             pos = dict(posval.findall(block))
-            scale = w / 244.0
+            scale = max(1.0, w / 244.0)  # the text has one size, so the badge never gets smaller
             bw, bh, margin = int(round(112 * scale)), round(32 * scale), round(8 * scale)
             hv = 'vscale(' in block.split('<height>')[1].split('</height>')[0]
             y = h - bh - margin
@@ -418,6 +479,8 @@ def imdb_badges(pm4k):
             badge = (
                 '\n<control type="group">'
                 '<visible>!String.IsEmpty(ListItem.Property(pm4ktv.score))</visible>'
+                # clear of the progress bar
+                '<animation effect="slide" end="0,-{lift}" time="0" condition="!String.IsEmpty(ListItem.Property(progress))">Conditional</animation>'
                 '<posx>{px}</posx><posy>{py}</posy>'
                 '<control type="image"><posx>{m}</posx><posy>{y}</posy><width>{bw}</width><height>{bh}</height>'
                 '<texture colordiffuse="D90C0420" border="8">script.plex/white-square-rounded.png</texture></control>'
@@ -435,7 +498,7 @@ def imdb_badges(pm4k):
                 '<label>$INFO[ListItem.Property(pm4ktv.score)]</label></control>'
                 '</control>'
             ).format(px=pos.get('posx', '0'), py=pos.get('posy', '0'), m=int(margin), y=ytxt, bw=bw, bh=hb,
-                     ix=ix, iy=iy, iw=iw, ih=ih, lx=ix + iw, lw=int(margin) + bw - (ix + iw))
+                     lift=PROGRESS_LIFT, ix=ix, iy=iy, iw=iw, ih=ih, lx=ix + iw, lw=int(margin) + bw - (ix + iw))
             total += 1
             return block + badge
 
@@ -444,7 +507,7 @@ def imdb_badges(pm4k):
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(new)
     if total < 6:
-        raise RuntimeError('theme: only {} poster images got an IMDb badge'.format(total))
+        raise RuntimeError('theme: only {} poster images got a score badge'.format(total))
 
 
 def orange_controls(pm4k):
@@ -471,6 +534,84 @@ def orange_controls(pm4k):
         f.write(new)
 
 
+def menus(pm4k):
+    """Drop-down menus and option dialogs: the same rounded corners as the artwork."""
+    _save_white(_shape((60, 60), RADIUS, (True, True, False, False)), _media(pm4k, 'pm4ktv-top-rounded.png'))
+    n = 0
+    for name in ('dropdown', 'dropdown_header', 'options_dialog', 'options_dialog_big', 'settings_select_dialog',
+                 'video_settings_dialog'):
+        path = os.path.join(pm4k, 'resources/skins/Main/1080i/templates/script-plex-{}.xml.tpl'.format(name))
+        n += _edit(path, lambda t: t.replace(
+            'border="10">script.plex/white-square-top-rounded.png', 'border="16">script.plex/pm4ktv-top-rounded.png').replace(
+            'border="10">script.plex/white-square-rounded.png', 'border="18">script.plex/pm4ktv-rounded.png'))
+    n += _edit(os.path.join(pm4k, 'resources/skins/Main/1080i/templates/script-plex-home.xml.tpl'), lambda t: re.sub(
+        r'(<texture (?:flipy="true" )?colordiffuse="\w+") border="10">script\.plex/white-square-(top-)?rounded\.png',
+        lambda m: m.group(1) + (' border="16">script.plex/pm4ktv-top-rounded.png' if m.group(2)
+                                else ' border="18">script.plex/pm4ktv-rounded.png'), t))
+    if n != 7:
+        raise RuntimeError('theme: PM4K menu templates changed ({} of 7)'.format(n))
+
+
+def episode_card(pm4k):
+    """Episode screen: the still and the button strip under it form one card,
+    rounded at the top of the still and the bottom of the strip."""
+    path = os.path.join(pm4k, 'resources/skins/Main/1080i/templates/script-plex-episodes.xml.tpl')
+
+    def change(t):
+        full = _mask(pm4k, 656, 369)
+        still = 'diffuse="{}">$INFO[Container(400).ListItem.Thumb]'.format(full)
+        strip = re.compile(r'<width>657</width>(\s*<height>\{\{ vscale\(104\) \}\}</height>\s*)<texture>script\.plex/white-square\.png</texture>')
+        if t.count(still) != 1 or len(strip.findall(t)) != 1:
+            raise RuntimeError('theme: episode card layout changed')
+        top = _mask(pm4k, 656, 369, (True, True, False, False))
+        t = t.replace(still, 'diffuse="{{% if theme.episodes.use_button_bg %}}{}{{% else %}}{}{{% endif %}}">'
+                             '$INFO[Container(400).ListItem.Thumb]'.format(top, full))
+        return strip.sub(r'<width>656</width>\1<texture flipy="true" border="16">script.plex/pm4ktv-top-rounded.png</texture>', t)
+
+    _edit(path, change)
+
+
+def player_scrims(pm4k):
+    """Player menu: soft gradients behind the title and the controls instead of
+    two hard-edged bands across the picture."""
+    h = 256
+    fade = Image.new('L', (64, h))
+    for y in range(h):
+        t = 1.0 - y / (h - 1.0)
+        fade.paste(int(255 * (t * t * (3 - 2 * t))), (0, y, 64, y + 1))
+    _save_white(fade, _media(pm4k, 'pm4ktv-scrim.png'))
+
+    band = re.compile(r'<height>\{\{ vscale\(140\) \}\}</height>(\s*)<texture>script\.plex/white-square\.png</texture>\s*'
+                      r'<colordiffuse>A00C0420</colordiffuse>')
+    # a little wider than the screen: Kodi blends the outermost pixels of a texture
+    band_x = re.compile(r'<posx>0</posx>(\s*<posy>[^\n]*</posy>\s*)<width>1920</width>(\s*)' + band.pattern)
+    path = os.path.join(pm4k, 'resources/skins/Main/1080i/templates/script-plex-seek_dialog.xml.tpl')
+
+    def change(t):
+        if len(band.findall(t)) != 2 or len(band_x.findall(t)) != 2:
+            raise RuntimeError('theme: player menu bands not found')
+        t = band_x.sub(lambda m: m.group(0).replace('<posx>0<', '<posx>-40<').replace('<width>1920<', '<width>2000<'), t)
+        t = band.sub(r'<height>{{ vscale(230) }}</height>\1<texture colordiffuse="E60C0420">script.plex/pm4ktv-scrim.png</texture>', t, 1)
+        t = t.replace('<posy>{{ vscale(140) }}r</posy>', '<posy>{{ vscale(330) }}r</posy>', 1)
+        return band.sub(r'<height>{{ vscale(330) }}</height>\1<texture flipy="true" colordiffuse="FF0C0420">script.plex/pm4ktv-scrim.png</texture>', t, 1)
+
+    _edit(path, change)
+
+
+def time_left_tags(pm4k):
+    """"30m left" on the big artwork: a floating pill like the scores, clear of
+    the rounded corner, instead of a tag squeezed into it."""
+    old = 'border="4">script.plex/white-square-bl-rounded.png'
+    for name, x in (('episodes', 416), ('pre_play', 107)):
+        def change(t):
+            place = re.compile(r'<posx>{}</posx>(\s*)<posy>0</posy>(\s*<width>300</width>)'.format(x))
+            if len(place.findall(t)) != 1 or t.count(old) != 2:
+                raise RuntimeError('theme: time-left tag changed in ' + name)
+            t = place.sub(r'<posx>{}</posx>\1<posy>{{{{ vscale(12) }}}}</posy>\2'.format(x - 12), t)
+            return t.replace(old, 'border="10">script.plex/white-square-rounded.png')
+        _edit(os.path.join(pm4k, 'resources/skins/Main/1080i/templates/script-plex-{}.xml.tpl'.format(name)), change)
+
+
 ESTUARY_COLOURS = {
     'primary_background': 'FF2D1259',
     'secondary_background': '33FF8A1F',
@@ -479,7 +620,7 @@ ESTUARY_COLOURS = {
     'grey': 'FFB0A4C6',
     'button_focus': 'FFFF8A1F',
     'button_alt_focus': '80FF8A1F',
-    'selected': 'FFFFB547',
+    'selected': 'FFFFE9C7',   # must stay readable on the orange focus bar
 }
 
 
@@ -493,6 +634,53 @@ def estuary(kodi):
             raise RuntimeError('theme: Estuary colour {} not found'.format(name))
     with open(path, 'w', encoding='utf-8') as f:
         f.write(text)
+
+
+def estuary_dialogs(kodi):
+    """Kodi's own dialogs (questions, lists, keyboard, notifications): rounded
+    purple panels with a plain title, without the orange bar and Kodi's logo."""
+    skin = os.path.join(kodi, 'addons/skin.estuary')
+
+    def media(name):
+        return os.path.join(skin, 'media', name)
+
+    _save_white(_shape((80, 80), 22), media('dialogs/pm4ktv-panel.png'))
+    for name, grey, alpha in (('dialogbutton-fo.png', 255, 255), ('dialogbutton-nofo.png', None, 150)):
+        path = media('buttons/' + name)   # drawn with a 40 px border; about 10 px of it is empty margin
+        old = Image.open(path).convert('RGBA')
+        box = old.getchannel('A').point(lambda v: 255 if v > 60 else 0).getbbox()
+        shape = Image.new('L', old.size, 0)
+        shape.paste(_shape((box[2] - box[0], box[3] - box[1]), 14), box[:2])
+        rgb = (grey,) * 3 if grey else (0x0C, 0x04, 0x20)
+        im = Image.new('RGBA', old.size, rgb + (0,))
+        im.putalpha(shape.point(lambda v: v * alpha // 255))
+        im.save(path, optimize=True)
+
+    def swap(name, pairs):
+        def change(t):
+            for old, new in pairs:
+                if t.count(old) != 1:
+                    raise RuntimeError('theme: Estuary {} changed: {}'.format(name, old.strip()[:60]))
+                t = t.replace(old, new)
+            return t
+        _edit(os.path.join(skin, 'xml', name), change)
+
+    swap('Includes.xml', [
+        ('<texture colordiffuse="dialog_tint">colors/white.png</texture>',
+         '<texture colordiffuse="dialog_tint" border="24">dialogs/pm4ktv-panel.png</texture>'),
+        ('<texture colordiffuse="button_focus" border="2">colors/white70.png</texture>', '<texture />'),
+        ('<textureradiooffnofocus colordiffuse="EEFFFFFF">special://xbmc/media/vendor_icon.png</textureradiooffnofocus>',
+         '<textureradiooffnofocus />'),
+        ('<textureradioonnofocus colordiffuse="EEFFFFFF">special://xbmc/media/vendor_icon.png</textureradioonnofocus>',
+         '<textureradioonnofocus />'),
+    ])
+    shadow = ('\t\t\t\t<texture>dialogs/dialog-bg-nobo.png</texture>\n'
+              '\t\t\t\t<bordertexture border="21" infill="false">overlays/shadow.png</bordertexture>\n'
+              '\t\t\t\t<bordersize>20</bordersize>\n')
+    swap('DialogNotification.xml', [
+        ('<right>0</right>', '<right>30</right>'),
+        (shadow, '\t\t\t\t<texture colordiffuse="F21F0B42" border="24">dialogs/pm4ktv-panel.png</texture>\n'),
+    ])
 
 
 def backgrounds(pm4k):
@@ -528,13 +716,19 @@ def apply(kodi, pm4k):
     recolour_text(pm4k)
     backgrounds(pm4k)
     recolour_images(pm4k)
-    make_masks(pm4k)
+    placeholders(pm4k)
     round_artwork(pm4k)
-    imdb_badges(pm4k)
+    progress_bars(pm4k)
+    score_badges(pm4k)
     rounded_panels(pm4k)
+    menus(pm4k)
+    episode_card(pm4k)
+    time_left_tags(pm4k)
     orange_controls(pm4k)
+    player_scrims(pm4k)
     focus_ring(pm4k)
     rounded_corner_badge(pm4k)
     indicators(pm4k)
     button_colours(pm4k)
     estuary(kodi)
+    estuary_dialogs(kodi)

@@ -33,6 +33,8 @@ The app opens straight into PM4K and plays through Kodi's player, which gives yo
 
 > PM4K-TV is not made by or affiliated with Plex Inc. or Team Kodi. "Plex" and "Kodi"
 > are trademarks of their owners.
+>
+> This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Install
 
@@ -67,7 +69,7 @@ closes the app.
 ## Look
 
 PM4K TV has its own theme, in the colours of its icon: deep purple and orange
-throughout PM4K and the dialogs it uses, rounded posters and cards, and a purple
+throughout PM4K and the dialogs it uses, rounded posters, cards, menus and dialogs, and a purple
 gradient where there is no artwork ([`scripts/theme.py`](scripts/theme.py)).
 
 ## Lightweight by design

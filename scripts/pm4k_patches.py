@@ -115,9 +115,13 @@ KODI_AUDIO_SETTINGS = r'''                KodiBoolSetting('audiooutput.passthrou
 '''
 
 
-# Lift (percent of screen height) that puts subtitles just above PM4K's OSD,
-# whose panel starts at y=752 of 1080.
-SUBTITLE_LIFT = 27
+# Lift (percent of screen height) that puts subtitles just above what the player
+# menu shows: the control bar (from about y=940 of 1080), plus preview and
+# chapter pictures (y=752) with focus on the timeline, plus the chapter row
+# sliding up (y=682) with focus on the chapters.
+SUBTITLE_LIFT = 13
+SUBTITLE_LIFT_TIMELINE = 27
+SUBTITLE_LIFT_CHAPTERS = 34
 
 
 # Injected into PM4K's kodigui.py (see apply()).
@@ -133,7 +137,7 @@ SCORE_HELPER = """import threading\n\n\ndef _pm4ktv_score_text(ds):
             continue
         src = str(getattr(ds, img, '') or '').lower()
         if src.startswith('imdb://'):
-            found.append((0, '[COLOR FFF5C518][B]IMDb[/B][/COLOR] {:.1f}'.format(v), ''))
+            found.append((0, '[B][COLOR FFF5C518]IMDb[/COLOR] {:.1f}[/B]'.format(v), ''))
         elif src.startswith('rottentomatoes://'):
             kind = src.rsplit('.', 1)[-1]
             critic = kind in ('ripe', 'rotten', 'certified')
@@ -144,11 +148,11 @@ SCORE_HELPER = """import threading\n\n\ndef _pm4ktv_score_text(ds):
             found.append((5 if critic else 1, '[B]{}%[/B]'.format(pct),
                           'script.plex/ratings/rottentomatoes/image.rating.{}.png'.format(kind)))
         elif src.startswith('themoviedb://') or src.startswith('tmdb://'):
-            found.append((2, '[COLOR FF01B4E4][B]TMDb[/B][/COLOR] {:.1f}'.format(v), ''))
+            found.append((2, '[B][COLOR FF01B4E4]TMDb[/COLOR] {:.1f}[/B]'.format(v), ''))
         elif src.startswith('thetvdb://') or src.startswith('tvdb://'):
-            found.append((3, '[COLOR FF6CD491][B]TVDb[/B][/COLOR] {:.1f}'.format(v), ''))
+            found.append((3, '[B][COLOR FF6CD491]TVDb[/COLOR] {:.1f}[/B]'.format(v), ''))
         else:
-            found.append((6, '[COLOR FFFF8A1F][B]Plex[/B][/COLOR] {:.1f}'.format(v), ''))
+            found.append((6, '[B][COLOR FFFF8A1F]Plex[/COLOR] {:.1f}[/B]'.format(v), ''))
     if not found:
         return '', ''
     best = sorted(found, key=lambda f: f[0])[0]
@@ -219,6 +223,18 @@ def _pm4ktv_parent_score(mli, ds):
             _pm4ktv_worker[0] = threading.Thread(target=_pm4ktv_show_worker, name='pm4ktv-scores')
             _pm4ktv_worker[0].daemon = True
             _pm4ktv_worker[0].start()
+
+
+def _pm4ktv_reapply(items):
+    # A score that arrived while Kodi was taking over the list items is only in
+    # mli.properties; hand it to the visible item as well.
+    for mli in items:
+        for key in ('pm4ktv.score', 'pm4ktv.score_icon'):
+            if mli.properties.get(key):
+                try:
+                    mli.setProperty(key, mli.properties[key])
+                except Exception:
+                    pass
 
 
 def _pm4ktv_score(mli, ds):
@@ -481,7 +497,20 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                              "        self.setProperty('show.OSD', '1')\n",
                           "    def showOSD(self, focusButton=True):\n"
                           "        self.setProperty('show.OSD', '1')\n"
-                          "        xbmc.executebuiltin('PM4KTVSubtitleLift(%d)')  # PM4K TV\n" % SUBTITLE_LIFT, w)
+                          "        self._pm4ktvLift(self.PLAY_PAUSE_BUTTON_ID if focusButton else self.lastFocusID)\n", w)
+        t = _replace_once(t, "    def onFocus(self, controlID):\n        lastFocusID = self.lastFocusID\n",
+                          "    def _pm4ktvLift(self, controlID):\n"
+                          "        lift = {}\n"
+                          "        if controlID == self.MAIN_BUTTON_ID:\n"
+                          "            lift = {}\n"
+                          "        elif controlID == self.BIG_SEEK_LIST_ID and self.getProperty('has.chapters'):\n"
+                          "            lift = {}\n"
+                          "        xbmc.executebuiltin('PM4KTVSubtitleLift({{}})'.format(lift))\n\n"
+                          "    def onFocus(self, controlID):\n"
+                          "        if self.getProperty('show.OSD'):\n"
+                          "            self._pm4ktvLift(controlID)\n"
+                          "        lastFocusID = self.lastFocusID\n".format(
+                              SUBTITLE_LIFT, SUBTITLE_LIFT_TIMELINE, SUBTITLE_LIFT_CHAPTERS), w)
         t = _replace_once(t, "        self.setProperty('show.OSD', '')\n        if closing:\n",
                           "        self.setProperty('show.OSD', '')\n"
                           "        xbmc.executebuiltin('PM4KTVSubtitleLift(0)')  # PM4K TV\n"
@@ -515,11 +544,22 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                              "                    {!r}  # PM4K TV: precomputed".format(langs), w)
     edit('lib/windows/settings.py', native_languages)
 
+    # Notifications carry this app's name and icon.
+    def notifications(t, w):
+        t = _replace_once(t, "icon_path=None, header=ADDON.getAddonInfo('name')):", "icon_path=None, header='PM4K TV'):", w)
+        return _replace_once(t, "icon_path or translatePath(ADDON.getAddonInfo('icon'))",
+                             "icon_path or 'special://xbmc/media/icon256x256.png'", w)
+    edit('lib/logging.py', notifications)
+
     # Speed: T() asked Kodi for every PM4K text (ADDON.getLocalizedString, ~2 ms
     # each on a Chromecast with Google TV; 335 of them just to import the
     # settings at start-up). PM4K TV only has English, so the texts are put in
     # a Python dict at build time and looked up directly.
     strings = _po_strings(os.path.join(pm4k_dir, 'resources/language/resource.language.en_gb/strings.po'))
+    exit_text = [k for k, v in strings.items() if v == 'Are you ready to exit Plex?']
+    if len(exit_text) != 1:
+        raise PatchError('strings.po: exit question not found')
+    strings[exit_text[0]] = 'Are you ready to exit PM4K TV?'
     with open(os.path.join(pm4k_dir, 'lib/pm4ktv_strings.py'), 'w', encoding='utf-8') as f:
         f.write('# Generated by PM4K TV from strings.po (en_gb) at build time.\nSTRINGS = {\n')
         for sid in sorted(strings):
@@ -611,5 +651,10 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "                self.setProperty(k, v)\n\n"
                           "        _pm4ktv_score(self, data_source)\n\n"
                           "    def __nonzero__(self):\n", w)
+        for call, items in (
+                ("        self.control.addItems([i._takeListItem(self, self._nextID()) for i in self.items])\n", "self.items"),
+                ("        self.control.addItem(managed_item._takeListItem(self, self._nextID()))\n\n", "[managed_item]"),
+                ("        self.control.addItems([i._takeListItem(self, self._nextID()) for i in managed_items])\n", "managed_items")):
+            t = _replace_once(t, call, call.rstrip("\n") + "\n        _pm4ktv_reapply(" + items + ")\n" + "\n" * (call.count("\n") - 1), w)
         return t
     edit('lib/windows/kodigui.py', kodigui)

@@ -19,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # GitHub switches scheduled workflows off after 60 days without commits;
+      # enabling the workflow again resets that clock.
+      - name: Keep the weekly check alive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow enable upstream.yml || true
+
       - name: Check upstream
         id: check
         run: |
