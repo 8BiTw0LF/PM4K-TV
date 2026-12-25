@@ -72,6 +72,13 @@ PM4K TV has its own theme, in the colours of its icon: deep purple and orange
 throughout PM4K and the dialogs it uses, rounded posters, cards, menus and dialogs, and a purple
 gradient where there is no artwork ([`scripts/theme.py`](scripts/theme.py)).
 
+## Automatic subtitles
+
+Subtitles come on by themselves in the language of the country the box is set to
+(its time zone; nothing is looked up online) when the audio is in another language,
+with English as the fallback. Change the language or switch it off in Settings →
+Audio/Subtitles → *Automatic subtitles* ([`pm4ktv_subtitles.py`](pm4k/lib/pm4ktv_subtitles.py)).
+
 ## Lightweight by design
 
 PM4K only needs Kodi's player, audio engine, Python and HTTP stack. Everything else

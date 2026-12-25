@@ -432,7 +432,16 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
                           "            pos = self.settingsList.getSelectedPos()\n"
                           "            self.showSettings(self.lastSection)\n"
                           "            self.settingsList.setSelectedItemByPos(pos)\n", w)
-        t = _replace_once(t, "            T(32931, 'Audio/Subtitles'), (\n", "            T(32931, 'Audio/Subtitles'), (\n" + KODI_AUDIO_SETTINGS, w)
+        t = _replace_once(t, "            T(32931, 'Audio/Subtitles'), (\n", "            T(32931, 'Audio/Subtitles'), (\n"
+                          "                OptionsSetting(\n"
+                          "                    pm4ktv_subtitles.SETTING, 'Automatic subtitles', 'location', pm4ktv_subtitles.options()\n"
+                          "                ).description(\n"
+                          "                    'Turn subtitles on by themselves when the audio is in another language. By location '\n"
+                          "                    'uses the language of the country this box is set to. English is used when a video '\n"
+                          "                    'has no subtitles in that language. Switch them off for a film or series and they stay '\n"
+                          "                    'off there until the app is closed.'\n"
+                          "                ),\n" + KODI_AUDIO_SETTINGS, w)
+        t = _replace_once(t, "\nfrom lib import genres\n", "\nfrom lib import genres\nfrom lib import pm4ktv_subtitles  # PM4K TV\n", w)
         # Sleep event: an Android TV app can't reboot, power off or suspend the device.
         t = _replace_once(t, "                     ('quit', T(32704, 'Quit Kodi')), ('reboot', T(32426, 'Reboot')),\n"
                              "                     ('shutdown', T(32423, 'Shutdown')),\n"
@@ -550,6 +559,43 @@ def apply(pm4k_dir, version_file_hint='special://xbmc/addons/service.pm4ktv/reso
         return _replace_once(t, "icon_path or translatePath(ADDON.getAddonInfo('icon'))",
                              "icon_path or 'special://xbmc/media/icon256x256.png'", w)
     edit('lib/logging.py', notifications)
+
+    # Automatic subtitles in the language of the box's location (pm4k/lib/pm4ktv_subtitles.py).
+    def auto_subtitles(t, w):
+        t = _replace_once(t, "    def selectedSubtitleStream(self, forced_subtitles_override=False, deselect_subtitles=None,\n"
+                             "                               fallback=False, ref=\"_current_subtitle_idx\", force_from_plex=False):\n",
+                          "    def selectedSubtitleStream(self, forced_subtitles_override=False, deselect_subtitles=None,  # PM4K TV\n"
+                          "                               fallback=False, ref=\"_current_subtitle_idx\", force_from_plex=False):\n"
+                          "        stream = self._pm4ktvPlexSubtitleStream(forced_subtitles_override, deselect_subtitles, fallback, ref,\n"
+                          "                                                force_from_plex)\n"
+                          "        if fallback or force_from_plex or ref == '_prev_subtitle_idx':\n"
+                          "            return stream\n"
+                          "        from lib import pm4ktv_subtitles\n"
+                          "        return pm4ktv_subtitles.auto(self, stream)\n\n"
+                          "    def _pm4ktvPlexSubtitleStream(self, forced_subtitles_override=False, deselect_subtitles=None,\n"
+                          "                                  fallback=False, ref=\"_current_subtitle_idx\", force_from_plex=False):\n", w)
+        return _replace_once(t, "            self._current_subtitle_idx = None\n"
+                                "            self.current_subtitle_is_embedded = False\n"
+                                "            for subtitleStream in self.subtitleStreams:\n",
+                             "            from lib import pm4ktv_subtitles  # PM4K TV\n"
+                             "            pm4ktv_subtitles.userChoice(self, stream)\n"
+                             "            self._current_subtitle_idx = None\n"
+                             "            self.current_subtitle_is_embedded = False\n"
+                             "            for subtitleStream in self.subtitleStreams:\n", w)
+    edit('lib/_included_packages/plexnet/video.py', auto_subtitles)
+    edit('lib/language_util.py', lambda t, w: _replace_once(
+        t, "    acc = pnUtil.ACCOUNT\n",
+        "    acc = pnUtil.ACCOUNT\n"
+        "    from lib import pm4ktv_subtitles  # PM4K TV\n"
+        "    auto = pm4ktv_subtitles.nativeLanguages(native, acc)\n"
+        "    if auto is not None:\n"
+        "        return auto\n", w))
+    edit('lib/player.py', lambda t, w: _replace_once(
+        t, "            if not playerObject:\n                self.playerObject = plexplayer.PlexPlayer(self.video, offset, forceUpdate=force_update,",
+        "            if not playerObject:\n"
+        "                from lib import pm4ktv_subtitles  # PM4K TV\n"
+        "                pm4ktv_subtitles.beforePlayback(self.video)\n"
+        "                self.playerObject = plexplayer.PlexPlayer(self.video, offset, forceUpdate=force_update,", w))
 
     # Speed: T() asked Kodi for every PM4K text (ADDON.getLocalizedString, ~2 ms
     # each on a Chromecast with Google TV; 335 of them just to import the
