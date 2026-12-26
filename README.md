@@ -76,7 +76,8 @@ gradient where there is no artwork ([`scripts/theme.py`](scripts/theme.py)).
 
 Subtitles come on by themselves in the language of the country the box is set to
 (its time zone; nothing is looked up online) when the audio is in another language,
-with English as the fallback. Change the language or switch it off in Settings →
+also when the Plex server has selected another one. Subtitles without a language
+come next, and English is the fallback. What you pick yourself is remembered. Change the language or switch it off in Settings →
 Audio/Subtitles → *Automatic subtitles* ([`pm4ktv_subtitles.py`](pm4k/lib/pm4ktv_subtitles.py)).
 
 ## Lightweight by design

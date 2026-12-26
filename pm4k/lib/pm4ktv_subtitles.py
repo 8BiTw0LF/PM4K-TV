@@ -1,20 +1,22 @@
 # coding=utf-8
 """PM4K TV: subtitles come on by themselves, in the language of the place the box is in.
 
-PM4K only shows subtitles the Plex server has selected, and by default a Plex
-account selects none ("Manually selected"). When nothing is selected, PM4K TV
-picks the subtitle itself:
+PM4K only shows subtitles the Plex server has selected: none by default, or
+often English ones. PM4K TV picks the subtitle itself:
 
 * the language comes from the box's time zone (Europe/Copenhagen -> Danish), or
   from Settings -> Audio/Subtitles -> Automatic subtitles. Nothing is looked up online.
+* order: that language, then subtitles without a language ("Unknown"; most often
+  the local ones someone added), then what the server selected, then English
 * no subtitles when the audio is in that language, or in one of the "Native languages"
-* English subtitles when there are none in that language and the audio isn't English
-* what the user picks always wins; switching subtitles off holds for the rest of
-  the film or series until the app is restarted
+* what the user picks in the app always wins, also after a restart; switching
+  subtitles off holds for the rest of the film or series until the app is restarted
 """
 from __future__ import absolute_import
 
 SETTING = 'pm4ktv_auto_subtitles'
+CHOICES = 'pm4ktv_subtitle_choices'   # the user's own picks: [[ratingKey, stream id], ...]
+MAX_CHOICES = 300
 
 # code used by Plex (ISO 639-2/T): (two-letter code, name, other codes)
 LANGUAGES = {
@@ -71,11 +73,19 @@ ZONES = {
     'tha': 'Asia/Bangkok', 'vie': 'Asia/Ho_Chi_Minh Asia/Saigon', 'ind': 'Asia/Jakarta Asia/Makassar Asia/Jayapura',
 }
 
+# What languages call themselves, for subtitles that only say so in their title.
+NATIVE_NAMES = {
+    'dansk': 'dan', 'svensk': 'swe', 'svenska': 'swe', 'norsk': 'nor', 'suomi': 'fin', 'deutsch': 'deu',
+    'nederlands': 'nld', 'francais': 'fra', u'fran\xe7ais': 'fra', 'italiano': 'ita', 'espanol': 'spa',
+    u'espa\xf1ol': 'spa', 'portugues': 'por', u'portugu\xeas': 'por', 'polski': 'pol', 'engelsk': 'eng',
+}
+NO_LANGUAGE = ('', 'und', 'unk', 'mis', 'mul', 'xx', 'zxx', 'unknown', 'none')
+
 IMAGE_CODECS = ('pgs', 'hdmv_pgs_subtitle', 'vobsub', 'dvd_subtitle', 'dvb_subtitle')
 
 _detected = []
 _off = set()       # films/series the user switched subtitles off for
-_chosen = set()    # films/episodes the user picked a subtitle for
+_choices = []      # one dict once loaded: ratingKey -> id of the subtitle the user picked
 _picked = {}       # ratingKey -> id of the automatically picked stream
 _synced = set()
 _applying = [False]
@@ -165,15 +175,56 @@ def _title_key(video):
     return str(video.get('grandparentRatingKey') or video.ratingKey)
 
 
+def _userChoices():
+    if not _choices:
+        import json
+        from lib import util
+        try:
+            _choices.append(dict(json.loads(util.getSetting(CHOICES, '') or '[]')))
+        except Exception:
+            _choices.append({})
+    return _choices[0]
+
+
 def userChoice(video, stream):
-    """Called for every subtitle selection."""
+    """Called for every subtitle selection; ours and PM4K's own don't count."""
     if _applying[0]:
         return
-    if str(stream.id) == '0':
-        _off.add(_title_key(video))
-    else:
-        _off.discard(_title_key(video))
-        _chosen.add(str(video.ratingKey))
+    try:
+        choices = _userChoices()
+        key = str(video.ratingKey)
+        choices.pop(key, None)
+        if str(stream.id) == '0':
+            _off.add(_title_key(video))
+        else:
+            _off.discard(_title_key(video))
+            choices[key] = str(stream.id)
+            while len(choices) > MAX_CHOICES:
+                del choices[next(iter(choices))]
+        import json
+        from lib import util
+        util.setSetting(CHOICES, json.dumps([[k, v] for k, v in choices.items()]))
+    except Exception as e:
+        _log('could not remember the choice: {!r}'.format(e))
+
+
+def _titles(stream):
+    return ' '.join(str(getattr(stream, a, '') or '') for a in ('title', 'displayTitle', 'extendedDisplayTitle')).lower()
+
+
+def streamLanguage(stream):
+    """Three-letter code, '' when neither the language nor the title tells."""
+    code = normalize(stream.languageCode)
+    if code not in NO_LANGUAGE:
+        return code
+    import re
+    for word in re.findall(r'\w+', _titles(stream), re.U):
+        if word in NATIVE_NAMES:
+            return NATIVE_NAMES[word]
+        for lang, (_two, name, _others) in LANGUAGES.items():
+            if word == name.lower():
+                return lang
+    return ''
 
 
 def _best(video, lang):
@@ -181,8 +232,8 @@ def _best(video, lang):
     sdh_pref = getattr(pnUtil.ACCOUNT, 'subtitlesSDH', 0) in (1, 2)
     found = []
     for pos, s in enumerate(video.subtitleStreams):
-        title = ' '.join(str(getattr(s, a, '') or '') for a in ('title', 'displayTitle', 'extendedDisplayTitle')).lower()
-        if normalize(s.languageCode) != lang or s.forced_subtitle or 'comment' in title:
+        title = _titles(s)
+        if streamLanguage(s) != lang or s.forced_subtitle or 'comment' in title:
             continue
         sdh = s.hearingImpaired.asBool() or 'sdh' in title
         image = str(s.codec or '').lower() in IMAGE_CODECS
@@ -191,14 +242,23 @@ def _best(video, lang):
 
 
 def auto(video, current):
-    """The subtitle to show when `current` (PM4K's own answer) is none, or only
-    has the forced lines."""
+    """The subtitle to show, given `current`: the one PM4K would show."""
     try:
-        if current is not None and not current.forced_subtitle:
-            return current
         lang = language()
-        if not lang or not video.subtitleStreams or _title_key(video) in _off or str(video.ratingKey) in _chosen:
+        if not lang or not video.subtitleStreams or _title_key(video) in _off:
             return current
+        full = current is not None and not current.forced_subtitle
+        if full and streamLanguage(current) == lang:
+            return current
+        chosen = _userChoices().get(str(video.ratingKey))
+        if chosen:
+            if current is not None and str(current.id) == chosen:
+                return current
+            for s in video.subtitleStreams:
+                if str(s.id) == chosen:
+                    reselect(video, s)
+                    return s
+            # that subtitle is gone from the server: choose again
         audio = video.selectedAudioStream(fallback=True)
         if audio is None:
             return current
@@ -206,13 +266,15 @@ def auto(video, current):
         from lib import util
         if spoken == lang or spoken in [normalize(c) for c in util.getSetting('disable_subtitle_languages') or []]:
             return current
-        stream = _best(video, lang)
+        stream = _best(video, lang) or _best(video, '')
         if stream is None and current is None and spoken != 'eng':
             stream = _best(video, 'eng')
-        if stream is None:
+        if stream is None or (current is not None and str(stream.id) == str(current.id)):
             return current
-        _log('{} audio, showing {} ({})'.format(spoken or 'unknown', normalize(stream.languageCode), stream.id))
-        _apply(video, stream)
+        _log('{} audio, showing {} ({}) instead of {}'.format(
+            spoken or 'unknown', streamLanguage(stream) or 'unknown', stream.id,
+            'none' if current is None else streamLanguage(current) or 'unknown'))
+        reselect(video, stream)
         _picked[str(video.ratingKey)] = str(stream.id)
         return stream
     except Exception as e:
@@ -220,7 +282,8 @@ def auto(video, current):
         return current
 
 
-def _apply(video, stream):
+def reselect(video, stream):
+    """Select a subtitle without it counting as the user's choice."""
     _applying[0] = True
     try:
         video.selectStream(stream, sync_to_server=False)
